@@ -533,6 +533,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "home-assistant"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+ "companion-rpc",
+ "wp2-core",
+]
+
+[[package]]
 name = "horizon"
 version = "0.1.0"
 dependencies = [
