@@ -434,7 +434,8 @@ static void build(int top)                                      // top: the row 
     for (int i = 0; i < count; i++) {
         device_t *d = &D[i];
         d->h = fig_text_box(FIG_T_LABEL_MEDIUM, d->name, len(d->name), 0, 0, text_w(d), 2, FIG_ALIGN_LEFT, 0, 1);
-        h[i + 1] = (int)fmaxf(104, d->h + 2 + line_h + 32);
+        h[i + 1] = (int)(d->h + 2 + line_h + 32);
+        if (h[i + 1] < 104) h[i + 1] = 104;
     }
     fig_list(h, (count + 1) * 4, top >= 0 ? top : row_top);
     row_top = -1;
