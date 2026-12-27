@@ -49,8 +49,6 @@ impl Focus {
     }
 
     /// A saved blob at `now`. A session that still runs goes on; one that ran out while the app was closed is over.
-    // ponytail: `now` starts over when the watch restarts; a session across one may come back with a wrong end (never
-    // more than its length), the watch's own alarm still rings on time
     pub fn load(blob: &[u8], now: u32) -> Self {
         let (total, run) = match *blob {
             [m0, m1, 1, a, b] if [m0, m1] == MAGIC => ([a, b], None),
@@ -165,7 +163,7 @@ impl Focus {
 }
 
 /// The pulse pattern after a finished session: on, gap, on, gap, on, then off.
-/// Times are `api.now()` milliseconds, compared with the same signed-wrap rule as [`Focus`].
+/// Times are `api.now()` milliseconds (not the session's clock: the watch may set that while it buzzes), compared with the same signed-wrap rule as [`Focus`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Buzz {
     next_at: u32,

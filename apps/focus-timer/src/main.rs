@@ -27,10 +27,17 @@ mod device {
     /// LVGL 8.3 `LV_EVENT_CLICKED`.
     const CLICKED: i16 = 7;
 
+    /// The session's clock: the watch's own. `api.now()` may stand still in deep sleep and starts over with the watch.
+    // ponytail: a session that runs while the clock is set or changes its zone shows a wrong time left; the watch's alarm
+    // still ends it on time, unless the clock went past the end
+    fn clock(api: &Api) -> u32 {
+        api.time().map_or_else(|| api.now(), |t| t.ms() as u32)
+    }
+
     fn load(api: &Api) -> Focus {
         let mut buf = [0u8; BLOB];
         let n = api.load(&mut buf).clamp(0, BLOB as i32) as usize;
-        Focus::load(&buf[..n], api.now())
+        Focus::load(&buf[..n], clock(api))
     }
 
     fn save(api: &Api, f: &Focus) {
@@ -40,7 +47,7 @@ mod device {
     /// The session began, stopped or ended. It goes on with the app closed: the watch's alarm opens the app at the end,
     /// and the watch face shows a chip until then. An older firmware has neither.
     fn hand_over(api: &Api, f: &Focus) {
-        let run = f.run_ms(api.now());
+        let run = f.run_ms(clock(api));
         api.alarm(run.map_or(0, |(_, left)| left));
         api.ongoing(run.map(|(total_ms, left_ms)| Ongoing::Countdown { total_ms, left_ms }));
         save(api, f);
@@ -78,20 +85,20 @@ mod device {
         let mut focus = load(api);
         let mut buzz = Buzz::default();
         let mut drawn = u32::MAX; // force the first paint
-        let mut now = api.now();
+        let mut now = clock(api);
         redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
         if focus.phase == Phase::Running {
             hand_over(api, &focus); // the chip does not outlive a restart of the watch
         }
 
         loop {
-            let _ = buzz.poll(now).map(|duty| api.vibrate(duty, BUZZ_HZ));
+            let _ = buzz.poll(api.now()).map(|duty| api.vibrate(duty, BUZZ_HZ));
 
             if focus.phase == Phase::Running {
                 let left = focus.remaining_s(now);
                 if left == 0 {
                     focus.phase = Phase::Done;
-                    buzz.start(now);
+                    buzz.start(api.now());
                     hand_over(api, &focus);
                     redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                 } else if left != drawn {
@@ -99,12 +106,12 @@ mod device {
                 }
             }
 
-            let timeout = if focus.phase == Phase::Running { 200 } else { buzz.wait(now).unwrap_or(u32::MAX) };
+            let timeout = if focus.phase == Phase::Running { 200 } else { buzz.wait(api.now()).unwrap_or(u32::MAX) };
             let Some(e) = api.event(timeout) else {
-                now = api.now();
+                now = clock(api);
                 continue;
             };
-            now = api.now();
+            now = clock(api);
 
             match e.kind {
                 BUTTON => break,
@@ -134,7 +141,7 @@ mod device {
                 ALARM if focus.phase != Phase::Done => {
                     focus.phase = Phase::Done;
                     if e.x != 1 {
-                        buzz.start(now); // 1: it rang over another app already
+                        buzz.start(api.now()); // 1: it rang over another app already
                     }
                     hand_over(api, &focus);
                     redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
@@ -153,12 +160,12 @@ mod device {
                             _ => {}
                         }
                     }
-                    now = api.now();
+                    now = clock(api);
                     drawn = u32::MAX;
                     redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                 }
                 RESUME => {
-                    now = api.now();
+                    now = clock(api);
                     drawn = u32::MAX;
                     redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                 }

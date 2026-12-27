@@ -172,7 +172,7 @@ impl Model {
         let Some(&[sets, resting, e0, e1, e2, e3, t0, t1, t2, t3]) = workout else { return };
         let touched = u32::from_le_bytes([t0, t1, t2, t3]);
         let age = now.wrapping_sub(touched) as i32;
-        // a restart of the watch starts its clock over, which shows as a negative or long age
+        // negative: the watch's clock was set back
         if !(0..WORKOUT_MS as i32).contains(&age) {
             return;
         }
