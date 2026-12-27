@@ -18,7 +18,7 @@
     <div id="devices"></div>
     <p>Up to 10, in the order the watch shows them.</p>
   </section>
-  <button type="button" id="add" class="main" hidden>Add a device</button>
+  <button type="button" id="add" class="main" hidden>Choose devices</button>
   <details id="other">
     <summary>Use an access token instead</summary>
     <section>
@@ -34,20 +34,20 @@
 <dialog id="picker" aria-labelledby="pickerTitle">
   <form id="found" novalidate>
     <header>
-      <button type="button">Cancel</button>
-      <h2 id="pickerTitle" tabindex="-1" autofocus>Add a device</h2>
       <span></span>
+      <h2 id="pickerTitle" tabindex="-1" autofocus>Devices</h2>
+      <button type="button">Done</button>
     </header>
-    <section>
+    <div class="find">
+      <input id="search" type="search" aria-label="Search" placeholder="Search by name or room" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       <div>
-        <label>Search <input id="search" type="search" placeholder="Name, room or entity" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+        <span><select id="type" aria-label="Type"><option value="">Devices</option></select></span>
+        <span><select id="room" aria-label="Room"><option value="">All rooms</option></select></span>
       </div>
-    </section>
+    </div>
     <output></output>
-    <section>
-      <div id="results"></div>
-      <p id="more"></p>
-    </section>
+    <div id="results"></div>
+    <p id="more"></p>
   </form>
 </dialog>
 <dialog id="sheet" aria-labelledby="sheetTitle">
@@ -137,6 +137,17 @@
   .grip::before { content: ""; display: block; width: 20px; height: 12px; margin: auto; background: linear-gradient(var(--quiet) 0 0) 0 0 / 100% 2px no-repeat, linear-gradient(var(--quiet) 0 0) 0 50% / 100% 2px no-repeat, linear-gradient(var(--quiet) 0 0) 0 100% / 100% 2px no-repeat }
   .row:only-child > .grip { display: none }
   .row:only-child > .grip + button { padding-left: 16px }
+  label small { display: block; font-size: 13px; line-height: 1.3; color: var(--quiet) }
+  .find { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .find [type=search] { min-height: 44px; padding: 0 16px 0 46px; border-radius: 22px; background: var(--card) no-repeat 17px center url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Cpath d='M12 12l5 5M13 7A6 6 0 1 1 1 7a6 6 0 0 1 12 0z' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") }
+  .find > div { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none }
+  .find span { position: relative; flex: none; max-width: 70%; border-radius: 19px; background: var(--card) }
+  .find select { min-height: 38px; padding: 0 36px 0 16px; border-radius: 19px; background: none; font-size: 15px; text-overflow: ellipsis; field-sizing: content }
+  .find span::after { content: ""; position: absolute; top: 13px; right: 17px; width: 8px; height: 8px; border: solid var(--ink); border-width: 0 2px 2px 0; rotate: 45deg; pointer-events: none }
+  .find .on { background: var(--accent) }
+  .find .on > select { color: var(--on-accent) }
+  .find .on::after { border-color: var(--on-accent) }
+  .find :focus-visible { box-shadow: inset 0 0 0 2px var(--accent) }
   .dragged { position: relative; z-index: 1; background: var(--card); box-shadow: 0 2px 12px #0004 }
   dialog { width: 100%; max-width: 592px; height: calc(100dvh - 12px); max-height: none; margin: 12px auto 0; padding: 0 16px 40px; border: 0; border-radius: 16px 16px 0 0; outline: 0; background: var(--back); color: var(--ink); translate: 0 100%; transition: translate .25s ease-out, overlay .25s allow-discrete, display .25s allow-discrete }
   dialog[open] { translate: 0 0 }
@@ -365,16 +376,28 @@
 </script>
 <!-- /kit -->
 <script>
-  const DEVICES = 10, PER_KEY = 5, NAME = 24, ID = 64, SHOWN = 50
-  const WHAT = { t: "Switch", d: "Light", c: "Cover", r: "Run", s: "Sensor" }
+  const DEVICES = 10, PER_KEY = 5, NAME = 24, ID = 64, SHOWN = 200
+  // What a kind of entity is called in a row, and the filter it's under, in the order of a room's list.
+  const WHAT = { light: ["Light", "Lights"], cover: ["Blinds", "Blinds"], switch: ["Switch", "Switches"], input_boolean: ["Switch", "Switches"],
+    fan: ["Fan", "Fans and air"], humidifier: ["Humidifier", "Fans and air"], scene: ["Scene", "Scenes and buttons"],
+    script: ["Script", "Scenes and buttons"], button: ["Button", "Scenes and buttons"], input_button: ["Button", "Scenes and buttons"],
+    sensor: ["Sensor", "Sensors"], binary_sensor: ["Sensor", "Sensors"] }
+  const ORDER = Object.keys(WHAT)
   const KIND = { light: "t", switch: "t", fan: "t", input_boolean: "t", humidifier: "t", cover: "c",
     scene: "r", script: "r", button: "r", input_button: "r", sensor: "s", binary_sensor: "s" }
   // A tap on the wrist is too easy for these: a pocket can do it.
   const DOORS = ["door", "garage", "gate"]
-  // One line of JSON for each entity: [id, name, room, whether a light dims, device class].
+  // A button that restarts a device or updates it isn't one for the wrist.
+  const UPKEEP = ["restart", "update", "identify"]
+  // One line of JSON for each entity: [id, name, room, whether a light dims, device class, whether it's a setting of a
+  // bigger thing, such as a speaker's night mode. Home Assistant doesn't tell a template which ones are, so that's a
+  // switch or a button on a device that has something bigger and another name].
   const LIST = `{% for s in states if s.domain in ${JSON.stringify(Object.keys(KIND)).replace(/"/g, "'")} and not is_hidden_entity(s.entity_id) %}`
+    + "{% set d = device_id(s.entity_id) if s.domain in ['switch', 'button'] else none %}"
+    + "{% set part = d is not none and s.name != (device_attr(d, 'name_by_user') or device_attr(d, 'name'))"
+    + " and device_entities(d)|select('match', '(light|cover|fan|humidifier|climate|media_player|vacuum|camera|lock|water_heater|lawn_mower)[.]')|list|count > 0 %}"
     + "{{ [s.entity_id, s.name, area_name(s.entity_id) or '', (s.attributes.get('supported_color_modes') or [])"
-    + "|reject('in', ['onoff', 'unknown'])|list|count > 0, s.attributes.get('device_class') or '']|to_json }}\n{% endfor %}"
+    + "|reject('in', ['onoff', 'unknown'])|list|count > 0, s.attributes.get('device_class') or '', part]|to_json }}\n{% endfor %}"
   const places = document.querySelectorAll("[type=hidden]")
   // a row's `line` is the text the watch gets
   const rows = () => [...devices.querySelectorAll(".row")]
@@ -408,11 +431,22 @@
     if (r.status != 200) fail(`Home Assistant answered ${r.status}. Check the address.`)
     let list
     try { list = r.body.split("\n").filter(Boolean).map(l => JSON.parse(l)) } catch { fail("That address doesn't answer as Home Assistant does.") }
-    all = list.map(([id, name, room, dims, type]) => {
+    all = list.map(([id, name, room, dims, type, part]) => {
       const domain = id.split(".")[0]
-      return { id, name: String(name), room, kind: dims && domain == "light" ? "d" : KIND[domain], type }
-    }).filter(d => d.kind && d.id.length <= ID && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(d.id) && !(d.kind == "c" && DOORS.includes(d.type)))
-      .sort((a, b) => (a.kind == "s") - (b.kind == "s") || a.name.localeCompare(b.name)) // what can only be read comes last
+      return { id, name: String(name), room, kind: dims && domain == "light" ? "d" : KIND[domain], domain, type, part }
+    }).filter(d => d.kind && d.id.length <= ID && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(d.id) && !(d.kind == "c" && DOORS.includes(d.type)) && !(d.domain == "button" && UPKEEP.includes(d.type)))
+      // by room, those without one last
+      .sort((a, b) => !a.room - !b.room || a.room.localeCompare(b.room) || a.part - b.part
+        || ORDER.indexOf(a.domain) - ORDER.indexOf(b.domain) || a.name.localeCompare(b.name))
+    options(type, "Devices", ORDER.filter(o => all.some(d => d.domain == o)).map(o => WHAT[o][1]))
+    options(room, "All rooms", all.map(d => d.room).filter(Boolean))
+  }
+
+  // A filter's choices, each once. One that has nothing to choose from isn't there.
+  const options = (select, first, texts) => {
+    texts = [...new Set(texts)]
+    select.replaceChildren(new Option(first, ""), ...texts.map(t => new Option(t)))
+    select.parentElement.hidden = !texts.length
   }
 
   // As much of a name as the watch takes, in the letters it has.
@@ -428,15 +462,15 @@
   const refresh = () => {
     const list = rows()
     list.forEach(r => {
-      const { kind, id, name } = parse(r.line)
+      const { id, name } = parse(r.line)
       r.querySelector("span").textContent = name || id
-      r.querySelector("small").textContent = WHAT[kind] ?? "Can't be read"
+      r.querySelector("small").textContent = all.find(d => d.id == id)?.room || (WHAT[id?.split(".")[0]]?.[0] ?? "Can't be read")
       r.firstElementChild.ariaLabel = `Move ${name || id}`
     })
     devices.querySelector(":scope > p")?.remove()
     if (!list.length) devices.append(Object.assign(document.createElement("p"), { textContent: "No devices yet." }))
     picked.hidden = !list.length && !all.length
-    add.hidden = !all.length || list.length >= DEVICES
+    add.hidden = !all.length
   }
 
   const addRow = line => {
@@ -463,32 +497,70 @@
     store().then(() => settings.say("Saved."), e => settings.run(() => { throw e }))
   })
 
+  // The switch of a device: on is on the watch. The list stays as it is, so the next one is where it was.
+  const pick = (d, box) => {
+    const old = rows().find(r => parse(r.line).id == d.id), next = old?.nextElementSibling
+    const added = box.checked && !old ? addRow(`${d.kind}|${d.id}|${short(d.name)}`) : null
+    if (!box.checked) old?.remove()
+    counted()
+    store().catch(e => {
+      added?.remove()
+      if (old && !box.checked) devices.insertBefore(old, next?.isConnected ? next : null)
+      box.checked = !box.checked
+      counted()
+      settings.run(() => { throw e })
+    })
+  }
+  const counted = () => {
+    refresh()
+    const n = rows().length
+    settings.say(n < DEVICES ? `${n} of ${DEVICES} on the watch.` : `${n} of ${DEVICES} on the watch. Turn one off to add another.`)
+    results.querySelectorAll("input").forEach(b => b.disabled = !b.checked && n >= DEVICES)
+  }
+
   const find = () => {
-    const words = search.value.toLowerCase().split(/\s+/).filter(Boolean), have = new Set(rows().map(r => parse(r.line).id))
-    const hits = all.filter(d => !have.has(d.id) && words.every(w => `${d.name} ${d.room} ${d.id}`.toLowerCase().includes(w)))
-    results.replaceChildren(...hits.slice(0, SHOWN).map(d => {
-      const b = document.createElement("button"), s = document.createElement("small")
-      b.type = "button"
-      s.textContent = d.room || WHAT[d.kind]
-      b.append(d.name, " ", s)
-      b.onclick = () => settings.run(async () => {
-        const r = addRow(`${d.kind}|${d.id}|${short(d.name)}`)
-        try { await store() } catch (e) { r.remove(); throw e } finally { refresh() }
-        picker.close()
-        return `Added ${d.name}.`
-      })
-      return b
-    }))
-    if (!hits.length) results.append(Object.assign(document.createElement("p"), { textContent: "Nothing found." }))
-    more.textContent = hits.length > SHOWN ? `${hits.length - SHOWN} more. Search to find them.` : "Locks, garage doors and gates aren't here on purpose."
+    const plain = s => s.toLowerCase().replaceAll("\u0451", "\u0435")
+    const words = plain(search.value).split(/\s+/).filter(Boolean), have = new Set(rows().map(r => parse(r.line).id))
+    const hits = all.filter(d => (type.value ? WHAT[d.domain][1] == type.value : words.length || d.kind != "s" && !d.part)
+      && (!room.value || d.room == room.value) && words.every(w => plain(`${d.name} ${d.room} ${d.id} ${WHAT[d.domain][0]}`).includes(w)))
+    for (const f of [type, room]) f.parentElement.classList.toggle("on", !!f.value)
+    const names = new Map(), cards = new Map()
+    const same = d => `${d.room}|${d.name}`
+    for (const d of hits) names.set(same(d), (names.get(same(d)) ?? 0) + 1)
+    const rooms = all.some(d => d.room)
+    for (const d of hits.slice(0, SHOWN)) {
+      const title = rooms ? d.room || "No room" : WHAT[d.domain][1]
+      if (!cards.has(title)) {
+        const card = document.createElement("section"), h = document.createElement("h2")
+        h.textContent = title
+        card.append(h, document.createElement("div"))
+        cards.set(title, card)
+      }
+      const l = document.createElement("label"), t = document.createElement("span"), s = document.createElement("small"), box = document.createElement("input")
+      // two of one name in a room: the entity tells them apart
+      s.textContent = WHAT[d.domain][0] + (names.get(same(d)) > 1 ? `, ${d.id}` : "")
+      t.append(d.name, " ", s)
+      box.type = "checkbox"
+      box.checked = have.has(d.id)
+      box.onchange = () => pick(d, box)
+      l.append(t, box)
+      cards.get(title).lastChild.append(l)
+    }
+    results.replaceChildren(...cards.values())
+    counted()
+    more.textContent = !hits.length ? "Nothing found. Try another word, type or room."
+      : hits.length > SHOWN ? `${hits.length - SHOWN} more. Search or choose a room to find them.`
+      : words.length || type.value ? "Locks, garage doors and gates can't be added."
+      : "Sensors and the small settings of a device aren't in this list: search for them or choose a type. Locks, garage doors and gates can't be added."
   }
   search.oninput = find
+  type.onchange = room.onchange = find
   found.onsubmit = e => e.preventDefault()
   add.onclick = () => {
-    search.value = ""
-    find()
     settings.say("")
     picker.showModal()
+    search.value = type.value = room.value = ""
+    find()
   }
 
   const edit = r => {

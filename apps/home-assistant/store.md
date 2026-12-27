@@ -21,7 +21,8 @@ crown belongs to the watch, so brightness is only in the app.
 1. In FMC Companion, open Apps, Home Assistant, Settings.
 2. Enter the address you open Home Assistant at, starting with `https://`.
 3. Tap **Sign in**, allow the requests to that address, and sign in as an administrator.
-4. Tap **Add a device** and pick one. Drag the rows into the order you want, tap one to rename or remove it.
+4. Tap **Choose devices** and turn on the ones you want. They're listed by room; search, or filter by type and room.
+   Drag the rows into the order you want, tap one to rename or remove it.
 
 You can also use a long-lived access token instead of signing in.
 
