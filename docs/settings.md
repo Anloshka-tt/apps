@@ -84,6 +84,8 @@ or when what's stored isn't one of the choices.
 | What few people need | `<details><summary>Use a gist instead</summary> … </details>`, around whole sections |
 | Things with fields of their own, such as cards | `<button type="button">Gym <small>QR code</small></button>` in a card, a row each. A tap opens a sheet |
 | The same rows in an order the user drags them into | `<div class="row"><button type="button" class="grip" aria-label="Move Gym"></button><button type="button">…</button></div>`. After a move the list gets a `sort` event; the page reads the new order from its rows |
+| A search with filters, over a long list | `<div class="find"><input type="search" id="search" aria-label="Search" placeholder="Search"><div><span><select id="room" aria-label="Room"><option value="">All rooms</option>…</select></span></div></div>`, a `span` for each filter. The first option, the one that filters nothing, has an empty `value`. Your script fills the list, and puts the class `on` on the `span` of a filter in use |
+| A second line under a switch's name | `<label><span>Desk lamp <small>Light</small></span><input type="checkbox"></label>` |
 | A sheet over the page | `<dialog><form><header><button type="button">Cancel</button><h2 tabindex="-1" autofocus>Edit card</h2><button>Save</button></header><output></output>` sections `</form></dialog>` after the page's form. `showModal()` opens it, Cancel closes it, Save is yours: the form's `onsubmit`. Its fields have no `name`: the page stores them |
 | Rows that come and go | `<div id="steps" hidden> … </div>` around sections and buttons |
 

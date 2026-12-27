@@ -83,6 +83,17 @@
   .grip::before { content: ""; display: block; width: 20px; height: 12px; margin: auto; background: linear-gradient(var(--quiet) 0 0) 0 0 / 100% 2px no-repeat, linear-gradient(var(--quiet) 0 0) 0 50% / 100% 2px no-repeat, linear-gradient(var(--quiet) 0 0) 0 100% / 100% 2px no-repeat }
   .row:only-child > .grip { display: none }
   .row:only-child > .grip + button { padding-left: 16px }
+  label small { display: block; font-size: 13px; line-height: 1.3; color: var(--quiet) }
+  .find { grid-template-columns: minmax(0, 1fr); gap: 12px }
+  .find [type=search] { min-height: 44px; padding: 0 16px 0 46px; border-radius: 22px; background: var(--card) no-repeat 17px center url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Cpath d='M12 12l5 5M13 7A6 6 0 1 1 1 7a6 6 0 0 1 12 0z' fill='none' stroke='%23888' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") }
+  .find > div { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none }
+  .find span { position: relative; flex: none; max-width: 70%; border-radius: 19px; background: var(--card) }
+  .find select { min-height: 38px; padding: 0 36px 0 16px; border-radius: 19px; background: none; font-size: 15px; text-overflow: ellipsis; field-sizing: content }
+  .find span::after { content: ""; position: absolute; top: 13px; right: 17px; width: 8px; height: 8px; border: solid var(--ink); border-width: 0 2px 2px 0; rotate: 45deg; pointer-events: none }
+  .find .on { background: var(--accent) }
+  .find .on > select { color: var(--on-accent) }
+  .find .on::after { border-color: var(--on-accent) }
+  .find :focus-visible { box-shadow: inset 0 0 0 2px var(--accent) }
   .dragged { position: relative; z-index: 1; background: var(--card); box-shadow: 0 2px 12px #0004 }
   dialog { width: 100%; max-width: 592px; height: calc(100dvh - 12px); max-height: none; margin: 12px auto 0; padding: 0 16px 40px; border: 0; border-radius: 16px 16px 0 0; outline: 0; background: var(--back); color: var(--ink); translate: 0 100%; transition: translate .25s ease-out, overlay .25s allow-discrete, display .25s allow-discrete }
   dialog[open] { translate: 0 0 }
