@@ -21,10 +21,11 @@ const BODY_MAX: usize = 2048;
 /// The phone's word that the settings changed.
 const CHANGED: &[u8] = b"R1C";
 
-/// `level|state` for every device, in order. Only an administrator may run a template.
+/// `value|state` for every device, in order: the value is the brightness in percent, else the temperature it's set to.
+/// Only an administrator may run a template.
 const ASK_START: &str = r#"{"template":"{% for e in ["#;
 const ASK_END: &str = concat!(
-    r#"] %}{{((state_attr(e,'brightness') or 0)/2.55)|round|int}}|"#,
+    r#"] %}{{(state_attr(e,'brightness')or 0)/2.55 or state_attr(e,'temperature')}}|"#,
     r#"{{(states(e,with_unit=True)|string)[:40]|replace('\\n',' ')}}\n{% endfor %}"}"#
 );
 
@@ -264,15 +265,21 @@ impl Link {
             (Kind::Cover, _) => path(&["/api/services/cover/open_cover"]),
             (Kind::Run, _) if matches!(domain, "button" | "input_button") => path(&["/api/services/", domain, "/press"]),
             (_, Want::Level(_)) => path(&["/api/services/light/turn_on"]),
+            (_, Want::Temp(_)) => path(&["/api/services/climate/set_temperature"]),
             (_, Want::Off) => path(&["/api/services/homeassistant/turn_off"]),
             _ => path(&["/api/services/homeassistant/turn_on"]),
         }?;
         put(out, &mut n, b"{\"entity_id\":\"")?;
         put(out, &mut n, d.id.as_str().as_bytes())?;
         put(out, &mut n, b"\"")?;
-        if let Want::Level(v) = want {
-            put(out, &mut n, b",\"brightness_pct\":")?;
-            put(out, &mut n, number(v, &mut [0; 3]).as_bytes())?;
+        let more = match want {
+            Want::Level(v) => Some((&b",\"brightness_pct\":"[..], u16::from(v) * 10)),
+            Want::Temp(t) => Some((&b",\"temperature\":"[..], t)),
+            _ => None,
+        };
+        if let Some((key, tenths)) = more {
+            put(out, &mut n, key)?;
+            put(out, &mut n, number(tenths, &mut [0; 6]).as_bytes())?;
         }
         put(out, &mut n, b"}")?;
         Some(n)
@@ -402,13 +409,17 @@ impl Link {
     }
 }
 
-/// `v` in decimal.
-pub fn number(v: u8, buf: &mut [u8; 3]) -> &str {
+/// `tenths` in decimal: 215 is "21.5", 220 is "22".
+pub fn number(tenths: u16, buf: &mut [u8; 6]) -> &str {
     let mut at = buf.len();
-    let mut v = v;
+    let (mut v, part) = (tenths / 10, tenths % 10);
+    if part != 0 {
+        at -= 2;
+        (buf[at], buf[at + 1]) = (b'.', b'0' + part as u8);
+    }
     loop {
         at -= 1;
-        buf[at] = b'0' + v % 10;
+        buf[at] = b'0' + (v % 10) as u8;
         v /= 10;
         if v == 0 {
             return core::str::from_utf8(&buf[at..]).unwrap_or("");
@@ -545,6 +556,32 @@ pub mod tests {
         assert!(l.poll(20).is_none());
         http(&mut l, id, 200, b"[]", 30);
         assert!(web(&mut l, 30).2.ends_with(":80}"));
+    }
+
+    #[test]
+    fn a_temperature_is_set_with_its_own_service() {
+        let mut l = Link::new();
+        let list = b"a16-30-0.5|climate.a|A";
+        l.load(&config(b"https://ha.example", list, b"").blob);
+        l.start(0);
+        let (id, ..) = web(&mut l, 0);
+        http(&mut l, id, 200, b"21|cool", 0);
+        assert_eq!((l.status, l.devices[0].temp), (Status::Ready, 210));
+        l.command(0, Want::Temp(225), 10);
+        let (id, url, body) = web(&mut l, 10);
+        assert_eq!(url, "https://ha.example/api/services/climate/set_temperature");
+        assert_eq!(body, r#"{"entity_id":"climate.a","temperature":22.5}"#);
+        http(&mut l, id, 200, b"[]", 10);
+        assert_eq!(l.devices[0].temp, 225);
+        l.tap(0, 10);
+        assert_eq!(web(&mut l, 10).1, "https://ha.example/api/services/homeassistant/turn_off");
+    }
+
+    #[test]
+    fn numbers() {
+        for (v, s) in [(0, "0"), (5, "0.5"), (215, "21.5"), (220, "22"), (1000, "100"), (u16::MAX, "6553.5")] {
+            assert_eq!(number(v, &mut [0; 6]), s);
+        }
     }
 
     #[test]

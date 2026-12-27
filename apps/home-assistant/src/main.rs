@@ -1,5 +1,5 @@
 //! home-assistant: Home Assistant devices the user picked on the phone. A tap turns one on or off or runs it, a long
-//! press on a light opens its brightness.
+//! press on a light opens its brightness, on an air conditioner its temperature.
 //!
 //! `settings.html` signs in at Home Assistant and stores the address and the devices on the phone. The watch reads them
 //! and calls Home Assistant through FMC Companion (`link.rs`); the sign-in never comes here.
@@ -15,14 +15,14 @@ mod view;
 #[cfg(not(target_os = "none"))]
 fn main() {}
 
-// the check of the brightness screen and the exclamation mark
+// the check of the dial and the exclamation mark
 cmf_look::glyph_slots!(2);
 
 #[cfg(target_os = "none")]
 mod device {
     use crate::home::BLOB;
     use crate::link::{Did, Link, Status};
-    use crate::view::{Brightness, Digits, View, message};
+    use crate::view::{Dial, Digits, View, message};
     use cmf_look::{self as look, Batch, LvError, Obj, Taps};
     use cmf_wp2_app::{Api, BUTTON, CROWN, LV, MSG_MAX, PAUSE, RESUME};
     use cmf_wp2_ui::haptic::{DOUBLE, Motor, TICK};
@@ -33,8 +33,6 @@ mod device {
 
     /// `Event.y` of LVGL's `LONG_PRESSED`.
     const LONG_PRESSED: i16 = 5;
-    /// The brightness is sent once the crown has been still this long.
-    const REST_MS: u32 = 400;
     /// `api.send` with no room in the outbox.
     const FULL: i32 = -11;
 
@@ -87,8 +85,8 @@ mod device {
         }
         let Ok(mut view) = View::new(&mut b, link.list(), accent, &mut submit) else { return 2 };
         let mut on: Cover = None;
-        let mut dim: Option<Brightness> = None;
-        // when to send the brightness the crown is at
+        let mut dim: Option<Dial> = None;
+        // when to send the value the crown is at
         let mut rest: Option<u32> = None;
         let mut taps = Taps::new();
         let mut motor = Motor::new(api);
@@ -111,7 +109,7 @@ mod device {
                         break;
                     }
                 }
-                // an error, or other devices: the brightness screen has nothing to set any more
+                // an error, or other devices: the dial has nothing to set any more
                 if link.status != Status::Ready {
                     if let Some(d) = dim.take() {
                         rest = None;
@@ -181,7 +179,7 @@ mod device {
                         if d.turn(&mut b, e.delta).is_err() {
                             return 3;
                         }
-                        rest = Some(now.wrapping_add(REST_MS));
+                        rest = Some(now.wrapping_add(d.rest_ms()));
                     }
                     // the loader had the crown as the app opened
                     None if on.is_none() => {
@@ -189,18 +187,19 @@ mod device {
                     }
                     None => {}
                 },
-                // on the page the crown is the watch's, so there would be nothing to turn
-                LV if e.y == LONG_PRESSED && dim.is_none() && !page => {
+                LV if e.y == LONG_PRESSED && dim.is_none() => {
+                    taps.cancel(); // the lift is no tap: a hold that opens nothing doesn't turn anything on
                     let Some(i) = view.device(Obj(e.x as u16)) else { continue };
                     let d = &link.devices[i];
-                    if link.status == Status::Ready && d.available {
-                        // SAFETY: one brightness screen at a time, and the last one's image is deleted
+                    // on the page the crown is the watch's, so there would be nothing to turn
+                    if link.status == Status::Ready && !page && Dial::has(d) {
+                        // SAFETY: one dial at a time, and the last one's image is deleted
                         let px = unsafe { &mut *core::ptr::addr_of_mut!(DIGITS) };
-                        let Ok(s) = Brightness::new(&mut b, i, d, accent, px) else { return 3 };
+                        let Ok(s) = Dial::new(&mut b, i, d, accent, px) else { return 3 };
                         dim = Some(s);
                         // and never off again: the loader would stop the app 1 s after the BUTTON that closes this
                         api.own_back(true);
-                        taps.screen_changed(now); // the lift is no tap
+                        taps.screen_changed(now);
                         motor.play(TICK);
                     }
                 }

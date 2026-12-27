@@ -1,5 +1,6 @@
 //! What the phone keeps for the watch, and what Home Assistant says about it. `settings.html` writes the same format:
-//! `url` holds the address, `list1` and `list2` up to five lines each of `kind|entity_id|name`.
+//! `url` holds the address, `list1` and `list2` up to five lines each of `kind|entity_id|name`. The kind of a climate
+//! device carries its temperatures: `a16-30-0.5` is 16 to 30 in steps of half a degree.
 
 use companion_rpc::{Text, utf8_cut};
 
@@ -8,10 +9,12 @@ pub const DEVICES: usize = 10;
 pub const URL_MAX: usize = 200;
 pub const ID_MAX: usize = 64;
 pub const NAME_MAX: usize = 24;
-/// Five of the longest lines.
-pub const LIST_MAX: usize = 5 * (2 + ID_MAX + 1 + NAME_MAX) + 4;
+/// The longest kind the page writes: `a45-95-0.5`.
+const KIND_MAX: usize = 10;
+/// Five of the longest lines. The phone keeps up to 512 bytes under a key.
+pub const LIST_MAX: usize = 5 * (KIND_MAX + 1 + ID_MAX + 1 + NAME_MAX) + 4;
 
-const MAGIC: [u8; 2] = *b"H1";
+const MAGIC: [u8; 2] = *b"H2";
 const HEAD: usize = 8;
 const ROOM: [(usize, usize); 3] =
     [(HEAD, URL_MAX), (HEAD + URL_MAX, LIST_MAX), (HEAD + URL_MAX + LIST_MAX, LIST_MAX)];
@@ -81,6 +84,9 @@ pub enum Kind {
     Dimmer,
     /// Blinds, a curtain: on is open.
     Cover,
+    /// An air conditioner, a thermostat: on and off, and a temperature between these, in whole degrees, in steps of
+    /// `step` tenths.
+    Climate { min: u8, max: u8, step: u8 },
     /// Something to run: a scene, a script, a button.
     Run,
     /// Something to read.
@@ -94,6 +100,8 @@ pub enum Want {
     Off,
     /// A brightness, 1-100 percent.
     Level(u8),
+    /// A temperature in tenths of a degree.
+    Temp(u16),
     Run,
 }
 
@@ -107,7 +115,9 @@ pub struct Device {
     pub on: bool,
     /// Percent; 0 for a light that is off.
     pub level: u8,
-    /// A sensor's reading.
+    /// The temperature a climate device is set to, in tenths; 0 when it has none, or two.
+    pub temp: u16,
+    /// A sensor's reading, or what a climate device does: "Heat".
     pub reading: Text,
     pub want: Option<Want>,
 }
@@ -127,6 +137,7 @@ impl Device {
         available: false,
         on: false,
         level: 0,
+        temp: 0,
         reading: Text::EMPTY,
         want: None,
     };
@@ -139,7 +150,7 @@ impl Device {
             b"c" => Kind::Cover,
             b"r" => Kind::Run,
             b"s" => Kind::Sensor,
-            _ => return None,
+            k => climate(k.strip_prefix(b"a")?)?,
         };
         let id = f.next().filter(|id| id_ok(id))?;
         let name = utf8_cut(f.next()?, NAME_MAX).as_bytes();
@@ -150,17 +161,21 @@ impl Device {
     /// One line of [`crate::link`]'s template: `level|state`.
     fn read(&mut self, line: &[u8]) -> bool {
         let Some(cut) = line.iter().position(|&c| c == b'|') else { return false };
-        let (level, state) = (&line[..cut], line[cut + 1..].trim_ascii());
-        if level.is_empty() || level.len() > 3 || !level.iter().all(u8::is_ascii_digit) {
+        let (value, state) = (&line[..cut], line[cut + 1..].trim_ascii());
+        // a page or JSON, from something that isn't the template
+        if value.first().is_none_or(|c| b"<{[".contains(c)) {
             return false;
         }
-        let level = level.iter().fold(0u16, |n, d| n * 10 + u16::from(d - b'0')).min(100) as u8;
+        // "None" when there is neither a brightness nor a temperature
+        let value = tenths(value).unwrap_or(0);
+        let climate = matches!(self.kind, Kind::Climate { .. });
         let unknown = state == b"unknown" || state.is_empty();
         // a scene nobody has run yet is "unknown" and can be run
         self.available = state != b"unavailable" && (!unknown || self.kind == Kind::Run);
-        self.on = self.available && [&b"on"[..], b"open", b"opening"].contains(&state);
+        self.on = self.available && if climate { state != b"off" } else { [&b"on"[..], b"open", b"opening"].contains(&state) };
+        self.temp = if climate { value } else { 0 };
         // a light at its lowest is 0 percent of 255 and still on
-        self.level = if self.on { level.max(1) } else { 0 };
+        self.level = if self.on { ((value + 5) / 10).clamp(1, 100) as u8 } else { 0 };
         self.reading = if self.available { drawable(state) } else { Text::EMPTY };
         true
     }
@@ -168,7 +183,7 @@ impl Device {
     /// What the watch shows: the wish until Home Assistant has answered it.
     pub fn shown_on(&self) -> bool {
         match self.want {
-            Some(Want::On | Want::Level(_)) => true,
+            Some(Want::On | Want::Level(_) | Want::Temp(_)) => true,
             Some(Want::Off) => false,
             _ => self.on,
         }
@@ -191,16 +206,37 @@ impl Device {
             Want::On => self.on = true,
             Want::Off => (self.on, self.level) = (false, 0),
             Want::Level(v) => (self.on, self.level) = (true, v),
+            Want::Temp(t) => self.temp = t,
             Want::Run => {}
         }
     }
 }
 
-/// `state` in the letters the watch's font has, the first one large: "21.5 °C" is "21.5 C".
+/// `16-30-0.5`: the lowest and the highest temperature and the step.
+fn climate(range: &[u8]) -> Option<Kind> {
+    let mut f = range.split(|&c| c == b'-');
+    let mut next = || tenths(f.next()?);
+    let (min, max, step) = (next()? / 10, next()? / 10, next()?);
+    let ok = min < max && max <= u16::from(u8::MAX) && (1..=50).contains(&step);
+    ok.then_some(Kind::Climate { min: min as u8, max: max as u8, step: step as u8 })
+}
+
+/// A decimal number in tenths, cut after the first decimal: "21.55" is 215.
+fn tenths(text: &[u8]) -> Option<u16> {
+    let mut f = text.splitn(2, |&c| c == b'.');
+    let (whole, rest) = (f.next()?, f.next().unwrap_or(b"0"));
+    if whole.is_empty() || whole.len() > 3 || rest.is_empty() || !whole.iter().chain(rest).all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(whole.iter().chain(&rest[..1]).fold(0, |n, d| n * 10 + u16::from(d - b'0')))
+}
+
+/// `state` in the letters the watch's font has, the first one large: "21.5 °C" is "21.5 C", "fan_only"
+/// is "Fan only".
 fn drawable(state: &[u8]) -> Text {
     let (mut buf, mut n) = ([0u8; 64], 0);
     for c in utf8_cut(state, usize::MAX).chars().filter(|c| matches!(c, ' '..='~' | 'А'..='я' | 'Ё' | 'ё')) {
-        let c = if n == 0 { c.to_ascii_uppercase() } else { c };
+        let c = if n == 0 { c.to_ascii_uppercase() } else if c == '_' { ' ' } else { c };
         if n + c.len_utf8() > buf.len() {
             break;
         }
@@ -289,10 +325,37 @@ pub mod tests {
         assert_eq!(d[3].tap(), Some(Want::Run));
         assert_eq!(d[4].tap(), Some(Want::Off));
         assert!(!d[5].available);
+        // a brightness of 1 in 255, one in the middle, and an attribute that isn't one
+        for (line, level) in [("0.39215686274509803|on", 1), ("49.80392156862745|on", 50), ("100.0|on", 100), ("None|on", 1), ("1e-05|on", 1)] {
+            assert!(d[0].read(line.as_bytes()));
+            assert_eq!(d[0].level, level, "{line}");
+        }
         // a wrong number of lines, or something else altogether
         assert!(!read_states(&mut d[..2], b"0|on"));
         assert!(!read_states(&mut d[..1], b"0|on\n0|off"));
         assert!(!read_states(&mut d[..1], b"<html>|"));
+    }
+
+    #[test]
+    fn climate_devices() {
+        let mut d = device("a16-30-0.5|climate.a|A");
+        assert_eq!(d.kind, Kind::Climate { min: 16, max: 30, step: 5 });
+        assert_eq!(device("a100-120-0.5|climate.a|A").kind, Kind::Climate { min: 100, max: 120, step: 5 });
+        for kind in ["a", "a16", "a16-30", "a30-16-1", "a16-30-0", "a16-300-1", "a16-30-9", "a-5-30-1", "ax-30-1", "b16-30-1"] {
+            assert_eq!(Device::parse(format!("{kind}|climate.a|A").as_bytes()), None, "{kind}");
+        }
+        assert!(d.read(b"21.5|heat_cool"));
+        assert_eq!((d.on, d.temp, d.reading.as_str(), d.tap()), (true, 215, "Heat cool", Some(Want::Off)));
+        // off keeps its temperature; one with two temperatures, or none, has nothing to set
+        assert!(d.read(b"30|off"));
+        assert_eq!((d.on, d.temp, d.tap()), (false, 300, Some(Want::On)));
+        assert!(d.read(b"None|cool"));
+        assert_eq!((d.on, d.temp), (true, 0));
+        assert!(d.read(b"None|unavailable"));
+        assert_eq!((d.available, d.tap()), (false, None));
+        d.read(b"21|cool");
+        d.done(Want::Temp(225));
+        assert_eq!((d.on, d.temp), (true, 225));
     }
 
     #[test]
