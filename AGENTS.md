@@ -102,6 +102,12 @@ tag an app that merely loses a feature. SDK `docs/abi-1.4.md`, "Watch models". O
 app also gets its own row at the top of the stock app list (stub 21), and the watch takes 24 apps instead of 16
 (stub 26 with its loader; the Watch Pro 2 from stub 29). Neither needs app code.
 
+Alarms and notifications (Watch Pro 2 only; `-95` on the Watch 3 Pro, `-22` on a loader before 2026-12-22): `Api::alarm(ms)`
+is the app's one alarm. It wakes the watch, opens the app if it doesn't run and gives it `ALARM`. From stub 45 a reboot keeps
+it; before, set it again when the app opens. `ALARM` with `x` = 1 says that the watch rang over another app already: set the
+next alarm, don't ring again. `Api::notify(title, text)` shows a notification on the watch. `Api::hour_format()` is the
+watch's 12 or 24-hour setting, `None` on an older loader. SDK `docs/abi-1.4.md`, "Alarms"; its example `timer`.
+
 Motion: `Api::accelerometer(true)` on both watches, `Api::gyroscope(true)` on the Watch 3 Pro only, then `MOTION`
 events and `Api::motion()` (SDK `docs/abi-1.4.md`, "Motion"; the loader with motion, not yet in the simulator).
 
