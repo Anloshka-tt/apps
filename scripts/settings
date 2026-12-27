@@ -75,6 +75,10 @@ def check(base):
             errors.append(f"{name}: a note of {len(long[1])} characters, 60 at most: {long[1][:40]!r}…. Say it in the label, or in store.md")
         if kits and (own := OWN_STYLE.search(KIT.sub("", text))):
             errors.append(f"{name}: {own.group()!r}: a page has no styles of its own; a missing component goes into the kit")
+    # one page for both firmwares: FMC Companion loads each from its own app's folder
+    stock, figos = ROOT / "apps/home-assistant/settings.html", ROOT / "figos/homeassistant/settings.html"
+    if stock.read_bytes() != figos.read_bytes():
+        errors.append("figos/homeassistant/settings.html: not the same as apps/home-assistant/settings.html: copy the one you changed")
     if errors:
         raise SystemExit("error: " + "\n".join(errors))
 
