@@ -240,18 +240,41 @@ fn http_answer(s: &mut Session, id: u8, code: u16, body: &[u8]) {
     }
 }
 
+/// The phone's operation id for a recording.
+const OP: [u8; 16] = [9; 16];
+
+/// The phone takes the recording `start` asked for: one record, the operation id.
+fn take(s: &mut Session, id: u8) {
+    s.reply(&reply(id, rpc::OK, 0, 1, &OP), 0);
+}
+
+/// Records `blocks` blocks; the id of the start.
 fn speak(s: &mut Session, p: &mut Phone, blocks: usize) -> u8 {
     s.listen(0, false);
     p.drain(s, 0);
     let start = p.last(rpc::method::AUDIO_TRANSCRIBE).clone();
     assert_eq!(&start[5..], &[0, 1], "start");
     let id = start[3];
-    s.reply(&reply(id, rpc::OK, 0, 0, &[]), 0);
+    take(s, id);
     for _ in 0..blocks {
         s.block(&[0u8; session::BLOCK_BYTES]);
     }
     p.drain(s, 0);
     id
+}
+
+/// The last audio.transcribe step sent with `step` (2 finish, 3 cancel, 4 result) on [`OP`]; its request id.
+fn step(p: &Phone, step: u8) -> u8 {
+    let m = p.last(rpc::method::AUDIO_TRANSCRIBE);
+    assert_eq!(m[5], step, "step");
+    assert_eq!(&m[6..], &OP, "operation id");
+    m[3]
+}
+
+/// A final transcript for request `id`: record 0 the state, then the text.
+fn heard(s: &mut Session, id: u8, text: &[u8], now: u32) {
+    s.reply(&reply(id, rpc::OK, 0, 2, &[rpc::SPEECH_FINAL]), now);
+    s.reply(&reply(id, rpc::OK, 1, 2, text), now);
 }
 
 #[test]
@@ -264,8 +287,9 @@ fn a_question_goes_from_speech_to_answer() {
     s.release();
     assert_eq!(s.stage, Stage::Transcribing);
     p.drain(&mut s, 0);
-    assert_eq!(&p.last(rpc::method::AUDIO_TRANSCRIBE)[5..], &[2], "finish");
-    s.reply(&reply(id, rpc::OK, 0, 1, b" What is the capital of France?"), 0);
+    let fin = step(&p, 2);
+    assert_ne!(fin, id, "finish has an id of its own");
+    heard(&mut s, fin, b" What is the capital of France?", 0);
     assert_eq!(s.stage, Stage::Asking);
     assert_eq!(s.question.as_str(), "What is the capital of France?");
     p.drain(&mut s, 0);
@@ -292,14 +316,15 @@ fn a_follow_up_sends_the_last_exchange() {
     assert_eq!(s.follow_ups, 1);
     p.drain(&mut s, 0);
     let id = p.last(rpc::method::AUDIO_TRANSCRIBE)[3];
-    s.reply(&reply(id, rpc::OK, 0, 0, &[]), 0);
+    take(&mut s, id);
     for _ in 0..40 {
         s.block(&[0u8; session::BLOCK_BYTES]);
     }
     p.drain(&mut s, 0);
     s.release();
     p.drain(&mut s, 0);
-    s.reply(&reply(id, rpc::OK, 0, 1, b"And how many people live there?"), 0);
+    let fin = step(&p, 2);
+    heard(&mut s, fin, b"And how many people live there?", 0);
     p.drain(&mut s, 0);
     let body = String::from_utf8(joined(&p)).unwrap();
     assert!(body.contains(r#""content":"Capital of France?"},{"role":"assistant","content":"Paris."}"#));
@@ -321,11 +346,12 @@ fn too_short_and_no_speech() {
     s.release();
     assert_eq!((s.stage, s.fault), (Stage::Error, Fault::TooShort));
     p.drain(&mut s, 0);
-    assert_eq!(&p.last(rpc::method::AUDIO_TRANSCRIBE)[5..], &[3], "cancel");
-    let id = speak(&mut s, &mut p, 40);
+    step(&p, 3);
+    let _ = speak(&mut s, &mut p, 40);
     s.release();
     p.drain(&mut s, 0);
-    s.reply(&reply(id, rpc::OK, 0, 0, &[]), 0);
+    let fin = step(&p, 2);
+    s.reply(&reply(fin, rpc::OK, 0, 1, &[rpc::SPEECH_EMPTY]), 0);
     assert_eq!(s.fault, Fault::NoSpeech);
     assert_eq!(s.fault.retry(), Retry::Listen);
 }
@@ -368,10 +394,11 @@ fn no_phone_at_all() {
 }
 
 fn asked(s: &mut Session, p: &mut Phone) -> u8 {
-    let id = speak(s, p, 40);
+    let _ = speak(s, p, 40);
     s.release();
     p.drain(s, 0);
-    s.reply(&reply(id, rpc::OK, 0, 1, b"Hi?"), 0);
+    let fin = step(p, 2);
+    heard(s, fin, b"Hi?", 0);
     p.drain(s, 0);
     p.last(rpc::method::HTTP_REQUEST)[3]
 }
@@ -408,32 +435,89 @@ fn api_errors_and_try_again() {
 }
 
 #[test]
-fn transcription_that_fails_can_finish_again() {
+fn a_pending_transcript_is_asked_for_again_with_new_ids() {
     let mut s = session();
     let mut p = Phone { sent: Vec::new() };
-    let id = speak(&mut s, &mut p, 40);
+    let _ = speak(&mut s, &mut p, 40);
     s.release();
     p.drain(&mut s, 0);
-    s.reply(&reply(id, rpc::UNAVAILABLE, 0, 0, &[]), 0);
-    assert_eq!(s.fault, Fault::Transcribe);
+    let fin = step(&p, 2);
+    s.reply(&reply(fin, rpc::OK, 0, 1, &[rpc::SPEECH_PENDING]), 0);
+    assert_eq!(s.stage, Stage::Transcribing);
     let before = p.sent.len();
-    p.drain(&mut s, 0);
-    assert_eq!(p.sent.len(), before, "no cancel: the phone keeps the speech for another finish");
-    assert!(s.retry(0));
-    p.drain(&mut s, 0);
-    let fin = p.last(rpc::method::AUDIO_TRANSCRIBE);
-    assert_eq!((fin[3], &fin[5..]), (id, &[2u8][..]));
-    s.reply(&reply(id, rpc::OK, 0, 1, b"Hello?"), 0);
+    p.drain(&mut s, 100);
+    assert_eq!(p.sent.len(), before, "not before the poll interval");
+    p.drain(&mut s, 500);
+    let first = step(&p, 4);
+    assert_ne!(first, fin);
+    s.reply(&reply(first, rpc::OK, 0, 1, &[rpc::SPEECH_PENDING]), 600);
+    p.drain(&mut s, 1_100);
+    let second = step(&p, 4);
+    assert_ne!(second, first, "each result has a new id");
+    // an answer to an older request doesn't count
+    heard(&mut s, first, b"Old?", 1_200);
+    assert_eq!(s.stage, Stage::Transcribing);
+    heard(&mut s, second, b"How tall is Everest?", 1_200);
     assert_eq!(s.stage, Stage::Asking);
+    assert_eq!(s.question.as_str(), "How tall is Everest?");
+}
+
+#[test]
+fn a_transcription_error_records_again() {
+    let mut s = session();
+    let mut p = Phone { sent: Vec::new() };
+    let _ = speak(&mut s, &mut p, 40);
+    s.release();
+    p.drain(&mut s, 0);
+    let fin = step(&p, 2);
+    s.reply(&reply(fin, rpc::UNAVAILABLE, 0, 0, &[]), 0);
+    assert_eq!(s.fault, Fault::Transcribe);
+    assert_eq!(s.fault.retry(), Retry::Listen, "the operation is over on the phone");
+    p.drain(&mut s, 0);
+    step(&p, 3);
+    assert!(!s.retry(0));
+}
+
+#[test]
+fn a_late_transcript_can_finish_again() {
+    let mut s = session();
+    let mut p = Phone { sent: Vec::new() };
+    let _ = speak(&mut s, &mut p, 40);
+    s.release();
+    p.drain(&mut s, 0);
+    let fin = step(&p, 2);
+    s.tick(31_000);
+    assert_eq!(s.fault, Fault::TranscribeLate);
+    let before = p.sent.len();
+    p.drain(&mut s, 31_000);
+    assert_eq!(p.sent.len(), before, "no cancel: the phone keeps the recording for another finish");
+    assert!(s.retry(31_000));
+    p.drain(&mut s, 31_000);
+    let again = step(&p, 2);
+    assert_ne!(again, fin);
+    heard(&mut s, again, b"Hello?", 31_000);
+    assert_eq!(s.stage, Stage::Asking);
+}
+
+#[test]
+fn an_old_companion_gives_no_operation_id() {
+    let mut s = session();
+    let mut p = Phone { sent: Vec::new() };
+    s.listen(0, false);
+    p.drain(&mut s, 0);
+    let id = p.last(rpc::method::AUDIO_TRANSCRIBE)[3];
+    s.reply(&reply(id, rpc::OK, 0, 0, &[]), 0);
+    assert_eq!(s.fault, Fault::UpdateCompanion);
 }
 
 #[test]
 fn back_cancels_an_open_stream() {
     let mut s = session();
     let mut p = Phone { sent: Vec::new() };
-    let id = speak(&mut s, &mut p, 5);
+    let _ = speak(&mut s, &mut p, 5);
     let c = s.abandon().unwrap();
-    assert_eq!((c.as_bytes()[3], &c.as_bytes()[5..]), (id, &[3u8][..]));
+    assert_eq!(c.as_bytes()[5], 3, "cancel");
+    assert_eq!(&c.as_bytes()[6..], &OP);
     assert_eq!(s.stage, Stage::Idle);
     assert!(s.poll(0).is_none());
 }
