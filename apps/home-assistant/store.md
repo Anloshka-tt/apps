@@ -4,6 +4,8 @@ their own.
 
 - **Lights, switches, plugs, fans and humidifiers:** tap to turn on or off.
 - **Brightness:** hold a light that dims and turn the crown.
+- **Air conditioners and thermostats:** tap to turn on or off. Hold one that's on and turn the crown for the
+  temperature. The mode and the fan speed are Home Assistant's.
 - **Blinds and curtains:** tap to open or close.
 - **Scenes, scripts and buttons:** tap to run.
 - **Sensors:** the reading with its unit.
@@ -14,7 +16,7 @@ Home Assistant refuses, the watch buzzes twice and the switch goes back. A name 
 Locks, garage doors and gates can't be added, so that a stray tap doesn't open your home.
 
 Long-press **Home Assistant** in Apps and choose **Page** to have the list one swipe from the watch face. There the
-crown belongs to the watch, so brightness is only in the app.
+crown belongs to the watch, so brightness and temperature are only in the app.
 
 ## Setup
 

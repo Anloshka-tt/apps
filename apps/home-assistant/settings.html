@@ -1,6 +1,6 @@
 <title>Home Assistant</title>
 <!-- The watch's rules are in src/home.rs: `url` is https://host[:port], `list1` and `list2` hold up to five lines each of
-  "kind|entity_id|name", split at the first two "|". -->
+  "kind|entity_id|name", split at the first two "|". A climate device's kind is `a16-30-0.5`: its temperatures and step. -->
 <form data-accent="#18BCF2">
   <input type="hidden" name="list1">
   <input type="hidden" name="list2">
@@ -378,26 +378,28 @@
 <script>
   const DEVICES = 10, PER_KEY = 5, NAME = 24, ID = 64, SHOWN = 200
   // What a kind of entity is called in a row, and the filter it's under, in the order of a room's list.
-  const WHAT = { light: ["Light", "Lights"], cover: ["Blinds", "Blinds"], switch: ["Switch", "Switches"], input_boolean: ["Switch", "Switches"],
+  const WHAT = { light: ["Light", "Lights"], climate: ["Climate", "Climate"], cover: ["Blinds", "Blinds"], switch: ["Switch", "Switches"], input_boolean: ["Switch", "Switches"],
     fan: ["Fan", "Fans and air"], humidifier: ["Humidifier", "Fans and air"], scene: ["Scene", "Scenes and buttons"],
     script: ["Script", "Scenes and buttons"], button: ["Button", "Scenes and buttons"], input_button: ["Button", "Scenes and buttons"],
     sensor: ["Sensor", "Sensors"], binary_sensor: ["Sensor", "Sensors"] }
   const ORDER = Object.keys(WHAT)
-  const KIND = { light: "t", switch: "t", fan: "t", input_boolean: "t", humidifier: "t", cover: "c",
+  const KIND = { light: "t", switch: "t", fan: "t", input_boolean: "t", humidifier: "t", climate: "a", cover: "c",
     scene: "r", script: "r", button: "r", input_button: "r", sensor: "s", binary_sensor: "s" }
   // A tap on the wrist is too easy for these: a pocket can do it.
   const DOORS = ["door", "garage", "gate"]
   // A button that restarts a device or updates it isn't one for the wrist.
   const UPKEEP = ["restart", "update", "identify"]
-  // One line of JSON for each entity: [id, name, room, whether a light dims, device class, whether it's a setting of a
-  // bigger thing, such as a speaker's night mode. Home Assistant doesn't tell a template which ones are, so that's a
-  // switch or a button on a device that has something bigger and another name].
+  // One line of JSON for each entity: [id, name, room, whether a light dims, device class, a climate device's lowest and
+  // highest temperature and step, whether it's a setting of a bigger thing, such as a speaker's night mode]. Home
+  // Assistant doesn't tell a template which ones are, so that's a switch or a button on a device that has something
+  // bigger and another name.
   const LIST = `{% for s in states if s.domain in ${JSON.stringify(Object.keys(KIND)).replace(/"/g, "'")} and not is_hidden_entity(s.entity_id) %}`
     + "{% set d = device_id(s.entity_id) if s.domain in ['switch', 'button'] else none %}"
     + "{% set part = d is not none and s.name != (device_attr(d, 'name_by_user') or device_attr(d, 'name'))"
     + " and device_entities(d)|select('match', '(light|cover|fan|humidifier|climate|media_player|vacuum|camera|lock|water_heater|lawn_mower)[.]')|list|count > 0 %}"
     + "{{ [s.entity_id, s.name, area_name(s.entity_id) or '', (s.attributes.get('supported_color_modes') or [])"
-    + "|reject('in', ['onoff', 'unknown'])|list|count > 0, s.attributes.get('device_class') or '', part]|to_json }}\n{% endfor %}"
+    + "|reject('in', ['onoff', 'unknown'])|list|count > 0, s.attributes.get('device_class') or '',"
+    + " [s.attributes.get('min_temp'), s.attributes.get('max_temp'), s.attributes.get('target_temp_step')], part]|to_json }}\n{% endfor %}"
   const places = document.querySelectorAll("[type=hidden]")
   // a row's `line` is the text the watch gets
   const rows = () => [...devices.querySelectorAll(".row")]
@@ -423,6 +425,13 @@
   const host = () => new URL(url.value).hostname
   const signed = async () => !!url.value && (await fmc.headers(host())).some(n => n.toLowerCase() == "authorization")
 
+  // The watch turns from one whole degree to another, up to 99, in steps of up to 5. 0.1 is too fine for a crown.
+  const climate = (min, max, step) => {
+    const lo = Math.max(1, Math.ceil(min ?? 7)), hi = Math.min(99, Math.floor(max ?? 35))
+    const by = step >= 0.5 && step <= 5 ? Math.round(step * 10) / 10 : hi > 50 ? 1 : 0.5
+    return lo < hi ? `a${lo}-${hi}-${by}` : ""
+  }
+
   // Reads every device. Only an administrator may run a template, which is also what the watch does.
   const read = async () => {
     const r = await fmc.request("POST", origin(url.value) + "/api/template", JSON.stringify({ template: LIST }))
@@ -431,9 +440,9 @@
     if (r.status != 200) fail(`Home Assistant answered ${r.status}. Check the address.`)
     let list
     try { list = r.body.split("\n").filter(Boolean).map(l => JSON.parse(l)) } catch { fail("That address doesn't answer as Home Assistant does.") }
-    all = list.map(([id, name, room, dims, type, part]) => {
+    all = list.map(([id, name, room, dims, type, temps, part]) => {
       const domain = id.split(".")[0]
-      return { id, name: String(name), room, kind: dims && domain == "light" ? "d" : KIND[domain], domain, type, part }
+      return { id, name: String(name), room, kind: dims && domain == "light" ? "d" : domain == "climate" ? climate(...temps) : KIND[domain], domain, type, part }
     }).filter(d => d.kind && d.id.length <= ID && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(d.id) && !(d.kind == "c" && DOORS.includes(d.type)) && !(d.domain == "button" && UPKEEP.includes(d.type)))
       // by room, those without one last
       .sort((a, b) => !a.room - !b.room || a.room.localeCompare(b.room) || a.part - b.part
