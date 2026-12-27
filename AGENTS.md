@@ -21,9 +21,7 @@ installable app") is their manual; nothing below about the `Api` table, LVGL or 
   and the speaker (`audio_*`, "Audio") need the loader of 2026-11-21; the mic (`mic_*`) and the stock emoji
   (`emoji_read`) loader 6; `-22` on an older one. The simulator models files, audio and mic.
 - `.sdk/wp2-apps/docs/storage-inspection.md`: read-only device storage metadata and bounded scans; requires a loader with storage service v1. Probe with `Storage::open`, not the ABI minor. Installed icons use `Batch::installed_app_icon` with `IconSize`. The desktop simulator has no LVGL; verify icon rendering in QEMU. Optional `Storage::volume(partition_index)` reports a verified mounted volume; probe for support and keep partition reservations as the older-loader fallback. `/NAND2:` recording capacity is separate from app storage. This needs the loader containing the mounted-volume query, not a firmware/stub update.
-- `docs/settings.md`: the components of a settings page on the phone. Start one with `make settings APP=<name>`; never
-  write its styles or its load/save code yourself, and never edit the part between the `kit` comments (CI checks). A
-  missing component goes into the kit, `templates/settings.html`. Pages from before the kit keep what they have.
+- `docs/settings.md`: the components of a settings page on the phone (below, "Settings pages").
 - `docs/components.md`: the native components every app is built from (below, "UI"). `docs/ui-style.md` has the
   numbers behind them, for adding one; the SDK's `.sdk/wp2-apps/docs/ui-style.md` is an earlier copy of it.
 - `apps/storage` (the reference look, LVGL), `apps/ui-gallery` (stock LVGL widgets), `apps/vibration-lab` (the
@@ -55,6 +53,40 @@ Canvas apps (`cmf-wp2-ui`) draw text in `cmf_wp2_ui::font`: Inter Medium 20 px, 
 the app (~10 KiB, any loader, in the simulator too), measured in pixels. The 16 px cell font of `Api::text` and
 `cmf_wp2_ui::text` is for pixel-art looks only. From loader 7 a status bar (the time, GPS bars) sits centred at
 y = 4, about 72 px wide, over every app: keep titles clear of the top ~30 px (`abi-1.4.md`, "Status bar").
+
+## Settings pages
+
+What can't be typed on the watch goes on a page on the phone, `apps/<name>/settings.html` or `figos/<id>/settings.html`.
+Start it with `make settings APP=<name>` and build it from the kit's web components; `docs/settings.md` has the
+attributes and what each one stores. The same markup looks like iOS on an iPhone and like Material 3 on Android; the kit
+tells them apart, a page never does.
+
+| Element | For |
+|---|---|
+| `fmc-section` | a card: `heading`, `note`, the fields inside |
+| `fmc-field` | one line: text, `type="url"`, `password` (a secret), `number`, `time`, `range`, `color` |
+| `fmc-switch`, `fmc-menu`, `fmc-choice`, `fmc-list` | on/off, one of many, one of a few, one item a line |
+| `fmc-colors` | a color out of a few, or any other |
+| `fmc-search` | a search with filters over a long list |
+| `fmc-rows`, `fmc-sheet` | a list the user edits and drags into an order, and the sheet that edits one |
+
+- Around them it's plain HTML: `<form>`, `<button>Save</button>`, `<details>`. `name` is the storage key the watch reads.
+  Close every element with its own tag (`<fmc-field …></fmc-field>`).
+- **Few words.** A label of one to three words, and no `note` when the label, a placeholder, a counter or the error already
+  says it. A note is one short line about what to do (60 characters, CI checks). How the app works goes in `store.md`.
+- No Save on a page where each field stands alone (switches, menus, colors): every change is then stored at once. Keep it for
+  what's typed or checked together. Deleting gives an Undo, not a question (`docs/settings.md`, "Your own script").
+- The app's accent: `<form data-accent="#D97757">`, the main color of its `icon.svg`. Without it, the companion's yellow.
+- `make settings` opens the demo: the page as iOS and Android, light and dark, next to every component and example screens
+  (`settings-ui/demo/`, to copy from). `scripts/settings dev [name]` also follows every edit. Look at all four.
+- No styles and no load/save code of the page's own, and no edits between the `kit` comments: CI refuses them.
+- **To change the kit or add a component**, edit its source in `settings-ui/src/` (Svelte 5; `settings.js` loads, checks
+  and saves, `kit.css` is the look on iOS, `android.css` what differs on Android), add it to `templates/settings-gallery.html`, `settings-ui/test.js` and
+  `docs/settings.md`, then run `scripts/settings kit` (needs Node 22.12+). It builds, copies the kit into every page that
+  has one and tests it. Commit all of that; never edit the kit in `templates/settings.html`, it's the built one.
+- Every app's page is built from the components; copy from them (`docs/settings.md`, "Your own script", says which shows
+  what). The kit still takes raw markup (`<section>`, `<label><input>`) from older branches; don't write it.
+- A merge puts a page on people's phones at once, with no release: open every page the change touched first.
 
 ## Platform notes
 
@@ -126,7 +158,8 @@ make new NAME=my-app     # copy of templates/native-app; a game: TEMPLATE=apps/v
 make test APP=my-app     # host unit tests
 make sim APP=my-app      # simulator window: canvas apps only
 make build APP=my-app    # target/my-app.wp2app
-make settings APP=my-app # its settings page on the phone, in the browser; made if missing
+make settings APP=my-app # its settings page as iOS and Android show it, in the browser; made if missing
+scripts/settings kit     # after a change in settings-ui/: build the kit, copy it into the pages, test it
 make check               # store.toml / store.md
 ```
 
