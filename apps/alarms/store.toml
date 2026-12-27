@@ -1,0 +1,6 @@
+# The app's listing in the FMC store (README.md, "store.toml"). The page's body is store.md.
+name = "Alarms"
+summary = "An alarm clock on the watch: up to eight alarms, repeat by weekday, snooze"
+version = "0.1.0"
+author = "Egor Kolesnikov"
+screenshots = ["shots/list.png", "shots/pick.png", "shots/edit.png", "shots/days.png", "shots/ring.png"]
