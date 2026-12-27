@@ -51,15 +51,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alarms"
-version = "0.1.0"
-dependencies = [
- "cmf-look",
- "cmf-wp2-app 0.1.0",
- "wp2-core",
-]
-
-[[package]]
 name = "authenticator"
 version = "0.1.0"
 dependencies = [
