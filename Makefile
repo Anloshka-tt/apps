@@ -127,7 +127,7 @@ ifneq ($(and $(APP),$(wildcard figos/$(APP)/store.toml)),)
 	$(MAKE) --no-print-directory build APP=$(APP)
 	@# and its test.c, if it has one: the app's C on this computer, with a fake figOS
 	if [ -f figos/$(APP)/test.c ]; then cc -std=gnu11 -Wall -Werror -g -fsanitize=address,undefined -I$(FIGOS)/tools/wasm \
-		figos/$(APP)/test.c -o target/figos/$(APP)-test && target/figos/$(APP)-test; fi
+		figos/$(APP)/test.c -o target/figos/$(APP)-test -lm && target/figos/$(APP)-test; fi
 else
 	cd apps && cargo test --target $(HOST) $(if $(APP),-p $(APP))
 endif
