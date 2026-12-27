@@ -17,38 +17,33 @@ fn main() {}
 #[cfg(target_os = "none")]
 mod device {
     use crate::screen::{self, Screen};
-    use crate::timer::{Buzz, Focus, Phase, BUZZ_HZ, DEFAULT_S};
+    use crate::timer::{Buzz, Focus, Phase, BLOB, BUZZ_HZ};
     use cmf_wp2_app::lv::{Batch, Lv, StockFont};
-    use cmf_wp2_app::{stock, Api, BUTTON, CROWN, LV, PAUSE, RESUME};
+    use cmf_wp2_app::{stock, Api, Ongoing, ALARM, BUTTON, CROWN, LV, PAUSE, RESUME};
 
     cmf_wp2_app::entry!(main);
     cmf_wp2_app::app_icon!();
 
     /// LVGL 8.3 `LV_EVENT_CLICKED`.
     const CLICKED: i16 = 7;
-    /// Blob layout: `"FT"`, version, `u16` seconds. Anything else is treated as "never saved".
-    const STORE_MAGIC: [u8; 2] = *b"FT";
-    const STORE_VERSION: u8 = 1;
-    const STORE_LEN: usize = 5;
 
     fn load(api: &Api) -> Focus {
-        let mut buf = [0u8; STORE_LEN];
-        if api.load(&mut buf) == STORE_LEN as i32
-            && buf[0..2] == STORE_MAGIC
-            && buf[2] == STORE_VERSION
-        {
-            Focus::new(u16::from_le_bytes([buf[3], buf[4]]) as u32)
-        } else {
-            Focus::new(DEFAULT_S)
-        }
+        let mut buf = [0u8; BLOB];
+        let n = api.load(&mut buf).clamp(0, BLOB as i32) as usize;
+        Focus::load(&buf[..n], api.now())
     }
 
     fn save(api: &Api, f: &Focus) {
-        let mut buf = [0u8; STORE_LEN];
-        buf[0..2].copy_from_slice(&STORE_MAGIC);
-        buf[2] = STORE_VERSION;
-        buf[3..5].copy_from_slice(&(f.total_s as u16).to_le_bytes());
-        api.save(&buf);
+        api.save(&f.save());
+    }
+
+    /// The session began, stopped or ended. It goes on with the app closed: the watch's alarm opens the app at the end,
+    /// and the watch face shows a chip until then. An older firmware has neither.
+    fn hand_over(api: &Api, f: &Focus) {
+        let run = f.run_ms(api.now());
+        api.alarm(run.map_or(0, |(_, left)| left));
+        api.ongoing(run.map(|(total_ms, left_ms)| Ongoing::Countdown { total_ms, left_ms }));
+        save(api, f);
     }
 
     /// One batch: countdown, ring, hint and button word. `drawn` keeps the last countdown that reached the panel.
@@ -85,6 +80,9 @@ mod device {
         let mut drawn = u32::MAX; // force the first paint
         let mut now = api.now();
         redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
+        if focus.phase == Phase::Running {
+            hand_over(api, &focus); // the chip does not outlive a restart of the watch
+        }
 
         loop {
             let _ = buzz.poll(now).map(|duty| api.vibrate(duty, BUZZ_HZ));
@@ -94,13 +92,14 @@ mod device {
                 if left == 0 {
                     focus.phase = Phase::Done;
                     buzz.start(now);
+                    hand_over(api, &focus);
                     redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                 } else if left != drawn {
                     redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                 }
             }
 
-            let timeout = if focus.phase == Phase::Running { 200 } else { u32::MAX };
+            let timeout = if focus.phase == Phase::Running { 200 } else { buzz.wait(now).unwrap_or(u32::MAX) };
             let Some(e) = api.event(timeout) else {
                 now = api.now();
                 continue;
@@ -124,12 +123,21 @@ mod device {
                                 buzz.stop();
                                 api.vibrate(0, 0);
                                 focus.pause(now);
-                                save(api, &focus);
                             }
                             Phase::Done => focus.reset(),
                         }
+                        hand_over(api, &focus);
                         redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                     }
+                }
+                // opened for it, or the watch's clock was ahead of the app's; `Done` has rung already
+                ALARM if focus.phase != Phase::Done => {
+                    focus.phase = Phase::Done;
+                    if e.x != 1 {
+                        buzz.start(now); // 1: it rang over another app already
+                    }
+                    hand_over(api, &focus);
+                    redraw(&mut b, &lv, &s, &focus, now, &mut drawn);
                 }
                 PAUSE => {
                     // a stock popup covers the app: motor off, then wait. The deadline keeps counting.

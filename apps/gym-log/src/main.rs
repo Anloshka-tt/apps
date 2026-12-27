@@ -19,7 +19,7 @@ mod device {
     use crate::view::{BIG_PX, Pixels, SMALL_PX, Screen};
     use cmf_look::{self as look, Clock, Taps, dots};
     use cmf_wp2_app::lv::{Batch, Lv};
-    use cmf_wp2_app::{Api, BUTTON, CROWN, PAUSE, RESUME};
+    use cmf_wp2_app::{ALARM, Api, BUTTON, CROWN, Ongoing, PAUSE, RESUME};
     use cmf_wp2_ui::haptic::{ALERT, Motor, TICK};
 
     cmf_wp2_app::entry!(main);
@@ -44,6 +44,8 @@ mod device {
         picking: bool,
         /// Since when the screen is kept on, outside a rest; `None` once it may go off.
         awake_from: Option<u32>,
+        /// A rest ran out since the app was opened: an alarm that comes after that is for the same one.
+        rang: bool,
     }
 
     impl App {
@@ -68,13 +70,27 @@ mod device {
             self.api.save(&blob[..n]);
         }
 
-        /// The rest ran out: buzz, show it, keep the screen on a while to see it.
+        /// The rest goes on with the app closed: the watch's alarm opens it at the end, and the watch face shows a chip
+        /// until then. An older firmware has neither; the rest then buzzes only while the app is open.
+        fn hand_over(&self) {
+            let rest = self.m.rest_ms(self.api.now());
+            self.api.alarm(rest.map_or(0, |(_, left)| left));
+            self.api.ongoing(rest.map(|(total_ms, left_ms)| Ongoing::Countdown { total_ms, left_ms }));
+        }
+
         fn check_rest(&mut self) {
             if self.m.finished(self.api.now()) {
-                self.motor.play(ALERT);
-                self.wake();
-                self.draw();
+                self.ring();
             }
+        }
+
+        /// The rest ran out: buzz, show it, keep the screen on a while to see it.
+        fn ring(&mut self) {
+            self.rang = true;
+            self.motor.play(ALERT);
+            self.hand_over();
+            self.wake();
+            self.draw();
         }
 
         fn wait(&self) -> u32 {
@@ -135,7 +151,10 @@ mod device {
         let mut clock = Clock::new(api);
         let Ok(s) = Screen::new(&mut b, &lv, &m, api.now(), look::accent(api), px, &mut clock) else { return 2 };
         b.clear();
-        let mut app = App { api, lv, b, s, clock, m, motor: Motor::new(api), picking: false, awake_from: None };
+        let mut app = App { api, lv, b, s, clock, m, motor: Motor::new(api), picking: false, awake_from: None, rang: false };
+        if app.m.resting() {
+            app.hand_over(); // the chip does not outlive a restart of the watch
+        }
         app.wake();
         app.draw();
         let mut paused = false;
@@ -167,14 +186,24 @@ mod device {
                     app.draw();
                     app.check_rest();
                 }
+                // opened for it, or the watch's clock was ahead of the app's; x = 1: it rang over another app already
+                ALARM => {
+                    if app.m.alarm() | !app.rang && e.x != 1 {
+                        app.ring();
+                    }
+                }
                 CROWN if !paused && (app.picking || app.m.resting()) => {
                     app.wake();
                     // during a rest the crown moves its end, 15 s a detent
                     if app.m.resting() {
                         app.m.pick(Field::Rest);
                     }
+                    let rested = app.m.resting();
                     if app.m.turn(i32::from(e.delta), api.now()) {
                         app.save();
+                        if rested {
+                            app.hand_over();
+                        }
                     }
                     app.draw();
                 }
@@ -192,6 +221,7 @@ mod device {
                             app.motor.play(TICK);
                         }
                         app.save();
+                        app.hand_over();
                         app.draw();
                     } else if o == app.s.done.obj {
                         app.open(false);
