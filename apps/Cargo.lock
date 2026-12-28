@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "accent"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+ "companion-rpc",
+ "wp2-core",
+]
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -201,6 +212,7 @@ name = "cmf-look"
 version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
 ]
 
 [[package]]
@@ -324,6 +336,16 @@ name = "dice-roller"
 version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
+]
+
+[[package]]
+name = "dictate"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "companion-rpc",
+ "wp2-core",
 ]
 
 [[package]]
@@ -518,6 +540,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "home-assistant"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+ "companion-rpc",
+ "wp2-core",
+]
+
+[[package]]
 name = "horizon"
 version = "0.1.0"
 dependencies = [
@@ -680,6 +713,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pixel-pet"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
 name = "pong"
 version = "0.1.0"
 dependencies = [
@@ -750,6 +791,22 @@ dependencies = [
 
 [[package]]
 name = "reps"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
+name = "ring-breaker"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
+name = "ring-rush"
 version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
@@ -1005,6 +1062,7 @@ dependencies = [
 name = "wallet"
 version = "0.1.0"
 dependencies = [
+ "cmf-look",
  "cmf-wp2-app 0.1.0",
  "cmf-wp2-ui",
  "companion-rpc",
