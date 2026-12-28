@@ -19,6 +19,8 @@ phone answers `UNAVAILABLE` and `caps` doesn't list it. Request and record layou
 | `reminders`, `reminders.complete` | `reminders` | iOS | open reminders; mark one done |
 | `location` | `location` | both | 0.1° and the town |
 | `weather` | `weather` | both | now, the next hours (up to 24) and up to 7 days; hours need a companion of 2026-11-20 or later |
+| `audio.transcribe` | `transcription` | both | transcribe a recording with the user's speech settings |
+| `documents.list/read/create/write/append/delete` | `documents` | both | manage text files in a folder the user chooses for this app |
 | `http.get`, `http.request` | `http:<host>` | both | an HTTPS request to that host, body ≤ 2048 B |
 | `notifications` | `notifications` | Android | the notifications shown now |
 | `notify` | `notify` | both | a notification on the phone, or "find my phone" |
@@ -41,6 +43,39 @@ placeholder ("busy", "Reminder") instead.
 phone runs the job and throws the result away. The order of the Apps menu is set by the user in FMC Companion; an app
 can't change it.
 
+## Speech and documents
+
+Add `companion-rpc.workspace = true` under `[dependencies]` in the app's `Cargo.toml`.
+Use `caps` to check each method separately. Speech works without folder access, and a notes app
+can use documents without recording audio. Both use the existing app message channel.
+
+### Transcribe a recording
+
+1. Send `audio_start(id)`. Check the reply status, then call `SpeechSession::from_start(id, reply)`.
+   Keep the session for this recording. A new start replaces the previous recording and result.
+2. Send `session.chunk(seq, block)` in order from sequence zero. Use 8 kHz mono IMA ADPCM
+   and keep the recording between one and sixty seconds. Send `session.cancel(id)` if interrupted.
+3. Send `session.finish(id)`. Decode record zero with `speech_state`. For `SPEECH_PENDING`,
+   back off and call `session.result(id)` with a fresh request ID. Do not resend the audio.
+4. For `SPEECH_FINAL`, pass each remaining record to
+   `transcript.put(reply.index - 1, reply.total - 1, reply.record)`. Record zero is the state.
+   Treat `SPEECH_EMPTY` as no speech detected. Keep permission and transport failures distinct.
+
+The [compiled example](../crates/companion-rpc/src/audio.rs) shows how to build messages.
+Companion controls offline recognition, optional uploads and provider credentials per app.
+Never put a provider token in a watch package or print recordings or transcripts to logs.
+
+### Read or save a document
+
+Ask the user to choose a folder in Companion. Start `documents_list` with offset and snapshot zero.
+Use the returned snapshot for subsequent pages and the opaque document ID for `documents_read`.
+Only direct children ending in `.md`, `.markdown` or `.txt` with valid UTF-8 up to 64 KiB are visible.
+
+Use [the document helpers](../crates/companion-rpc/src/documents.rs) for mutations.
+Use a new operation ID per change and reuse it only when retrying the same change.
+Pass the expected revision for writes, appends and deletes. On a conflict, refresh the document
+before asking the user whether to retry. Keep the transcript available if saving fails.
+
 ## The Apps tab
 
 The companion has an Apps tab on iOS and Android. It lists the apps on the watch, plus the ones that asked for
@@ -51,9 +86,11 @@ asks for something new, the phone shows a notification and the request waits on 
 
 What can't be typed on the watch (a server's address, a token, a list) can have a page on the phone:
 `apps/<name>/settings.html`, one HTML file with its CSS and JS inside. With one there, the app's page in FMC Companion
-has a Settings row that opens it. No file, no row. Examples: [`before-i-go`](../apps/before-i-go/settings.html) (a
-list), [`fall-alert`](../apps/fall-alert/settings.html) (an address and a token),
-[`wallet`](../apps/wallet/settings.html) (several keys). A figOS app's is
+has a Settings row that opens it. No file, no row.
+
+**Build it from the components in [settings.md](settings.md)**: they have the companion's look and do the loading, checking
+and saving described here. Examples from before them: [`before-i-go`](../apps/before-i-go/settings.html) (a
+list), [`fall-alert`](../apps/fall-alert/settings.html) (an address and a token). A figOS app's is
 `figos/<id>/settings.html` ([`agenda`](../figos/agenda/settings.html), how many days).
 
 The page reaches the phone only through `fmc`. Every call returns a Promise:
@@ -64,9 +101,12 @@ The page reaches the phone only through `fmc`. Every call returns a Promise:
 | `fmc.set(key, value)` | saves it; `""` deletes the key. A key is 1-16 of `A-Za-z0-9._-`, a value 1-512 bytes of UTF-8, no control characters but `\n` (a list, one item a line) |
 | `fmc.setHeader(host, name, value)` | a header for the app's requests to that host; `""` removes it. The host has no scheme, port or path |
 | `fmc.headers(host)` | the names of the headers set for that host. Nothing reads a value back |
+| `fmc.request(method, url, body)` | asks an allowed host, with its headers: `{status, body}`, at most 256 KiB |
+| `fmc.login(host, {authorize, token, client, scope})` | opens the host's sign-in and keeps the token as its `Authorization` header |
+| `fmc.logout(host)` | forgets that sign-in |
 
-A refused call throws an Error whose message is `invalid`, `token` (a token given to `set`) or `full`. Turn it into a
-sentence that says what to do.
+A refused call throws an Error whose message is `invalid`, `token` (a token given to `set`), `full`,
+`denied` (the user said no) or `failed` (no answer). Turn it into a sentence that says what to do; the kit does.
 
 - **A secret goes to `setHeader`, never to `set`.** Everything in the store goes to the watch over Bluetooth, and anyone
   nearby can read it there. Say so on the page. A header stays on the phone, in the Keychain or SecureStore.
@@ -75,8 +115,8 @@ sentence that says what to do.
 - **Check what the watch checks.** Take the limits from the app's own parser, and say what's wrong before saving. The
   watch still treats the value as untrusted: a link or an older page can have written it.
 - **Don't save over what you couldn't read.** Keep Save disabled until `get` has answered.
-- It runs only while it's on the screen: no background work, no requests.
-- No network (`default-src 'none'`, images from `data:` only), no links or navigation, no `localStorage`, no `alert`
+- It runs only while it's on the screen: no background work.
+- No network but `fmc.request` (`default-src 'none'`, images from `data:` only), no links or navigation, no `localStorage`, no `alert`
   or `confirm`.
 - It starts from `color-scheme: light dark` and the system font at 17 px. Keep both, and look at it in light and dark, on
   iOS and Android.
@@ -85,21 +125,7 @@ The companion reads the file from `main` on GitHub, so a merge publishes it, wit
 why a change to `settings.html` alone needs no new `version`. When the page and the watch app change together, people
 can have the new page and the old app: keep it working for both.
 
-To try one in a browser, put this ahead of it in a copy, with `<!doctype html>` first:
-
-```html
-<meta name="viewport" content="width=device-width">
-<style>:root { color-scheme: light dark; font: 17px system-ui }</style>
-<script>
-  const kept = {}, heads = {}
-  window.fmc = {
-    get: async k => kept[k] ?? null,
-    set: async (k, v) => { v ? kept[k] = v : delete kept[k] },
-    headers: async h => Object.keys(heads[h] ?? {}),
-    setHeader: async (h, n, v) => { heads[h] = { ...heads[h], [n]: v }; if (!v) delete heads[h][n] },
-  }
-</script>
-```
+To try one in a browser: `make settings APP=<name>`.
 
 ## One link, several sessions
 

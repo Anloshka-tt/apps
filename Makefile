@@ -4,13 +4,13 @@
 
 # The SDK and its tooling. To move to a newer one: change the commit here, `make sdk`, build and test every app,
 # open a PR. Packages built against it change, but a store update still needs each app's version raised.
-WP2_APPS_REV := 60139f0dfa34cb2a31b48eeec892d63dcd7edece
+WP2_APPS_REV := 422dbcbe628c6f53e154354366f3907a0fdeba85
 WP2_APPS_GIT := https://github.com/cmf-tech-community/cmf-watch-sdk
 SDK := .sdk/wp2-apps
 
 # figOS apps (figos/<id>/): built with figOS's tools/wasm (figos_app.h, build.sh, get-wasi-sdk.sh) at this commit of
 # its main branch. Moving it is a PR of its own, as for the SDK.
-FIGOS_REV := cfa8cd73f13d7a3e60902712d712f9d59cc51373
+FIGOS_REV := cdefd6439d45640093eafbb10b5b0b8f4931888a
 FIGOS_GIT := https://github.com/fmctools/figOS
 FIGOS := .sdk/figos
 
@@ -19,7 +19,8 @@ FIGOS := .sdk/figos
 CMF_WATCH_UTILS ?= ../cmf-watch-utils
 STOCK_NOR ?= $(CMF_WATCH_UTILS)/fixtures/nor.bin
 NOR ?= target/nor-wp2.bin
-TEMPLATE := vibration-lab
+# what `make new` copies; a game or another drawn screen: TEMPLATE=apps/vibration-lab
+TEMPLATE ?= templates/native-app
 
 HOST := $(shell rustc -vV 2>/dev/null | sed -n 's/^host: //p')
 ifeq ($(shell uname -s),Darwin)
@@ -38,12 +39,13 @@ WP2 := uv run --quiet --locked --project $(SDK) wp2apps
 WHERE = $(if $(ADDRESS),--address $(ADDRESS),--hci-port $(or $(HCI_PORT),$(error set HCI_PORT=<port> or ADDRESS=<watch>)))
 need = $(if $($(1)),,$(error set $(1)=<$(2)>))
 
-.PHONY: help doctor sdk figos new build check test sim fw nor emu run scan list remove clean
+.PHONY: help doctor sdk figos new settings build check test sim fw nor emu run scan list remove clean
 
 help:
 	@echo 'sdk                  fetch wp2-apps at the pinned commit into $(SDK) (every target below does it)'
 	@echo 'figos                fetch figOS'"'"'s tools/wasm at FIGOS_REV into $(FIGOS) (build does it)'
-	@echo 'new NAME=x           a new app in apps/x, copied from apps/$(TEMPLATE)'
+	@echo 'new NAME=x           a new app in apps/x, copied from $(TEMPLATE)'
+	@echo 'settings [APP=x]     x'"'"'s settings page in the browser, made if missing (without APP: every component)'
 	@echo 'build [APP=x]        target/x.wp2app (all apps without APP; a figOS app in figos/x too)'
 	@echo 'check                validate every store.toml/store.md'
 	@echo 'test [APP=x]         host unit tests, and the shared crates in crates/'
@@ -101,18 +103,23 @@ new:
 	$(call need,NAME,name)
 	@echo '$(NAME)' | grep -Eqx '[a-z0-9_-]{1,23}' || { echo 'NAME: 1-23 lowercase letters, digits, - and _'; exit 1; }
 	@test ! -e apps/$(NAME) || { echo 'apps/$(NAME) exists'; exit 1; }
-	cp -R apps/$(TEMPLATE) apps/$(NAME)
-	sed -i.bak 's/"$(TEMPLATE)"/"$(NAME)"/' apps/$(NAME)/Cargo.toml
+	cp -R $(TEMPLATE) apps/$(NAME)
+	sed -i.bak -e 's/"$(notdir $(TEMPLATE))"/"$(NAME)"/' -e '/^workspace = /d' apps/$(NAME)/Cargo.toml
 	printf 'name = "%s"\nsummary = ""\nversion = "0.1.0"\nauthor = ""\n' '$(NAME)' > apps/$(NAME)/store.toml
 	printf 'What %s does.\n\n## Requirements\n\nThe [patched firmware](/firmware) and the [App Loader](/firmware).\n' '$(NAME)' > apps/$(NAME)/store.md
 	rm -f apps/$(NAME)/Cargo.toml.bak
 	@echo 'apps/$(NAME): now edit src/, icon.svg, store.toml and store.md'
+
+settings:
+	scripts/settings open $(APP)
 
 build: sdk figos
 	scripts/store build $(or $(APP),$(notdir $(patsubst %/store.toml,%,$(wildcard apps/*/store.toml figos/*/store.toml))))
 
 check:
 	scripts/store check
+	@# new apps are built from the native components (docs/components.md)
+	@if git rev-parse -q --verify origin/main >/dev/null; then scripts/store native origin/main && scripts/settings check origin/main; else scripts/settings check; fi
 
 test: sdk
 ifneq ($(and $(APP),$(wildcard figos/$(APP)/store.toml)),)
@@ -120,7 +127,7 @@ ifneq ($(and $(APP),$(wildcard figos/$(APP)/store.toml)),)
 	$(MAKE) --no-print-directory build APP=$(APP)
 	@# and its test.c, if it has one: the app's C on this computer, with a fake figOS
 	if [ -f figos/$(APP)/test.c ]; then cc -std=gnu11 -Wall -Werror -g -fsanitize=address,undefined -I$(FIGOS)/tools/wasm \
-		figos/$(APP)/test.c -o target/figos/$(APP)-test && target/figos/$(APP)-test; fi
+		figos/$(APP)/test.c -o target/figos/$(APP)-test -lm && target/figos/$(APP)-test; fi
 else
 	cd apps && cargo test --target $(HOST) $(if $(APP),-p $(APP))
 endif

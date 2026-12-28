@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "accent"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+ "companion-rpc",
+ "wp2-core",
+]
+
+[[package]]
 name = "aead"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -197,6 +208,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmf-look"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
 name = "cmf-wp2-app"
 version = "0.1.0"
 
@@ -310,6 +329,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bd2735a791158376708f9347fe8faba9667589d82427ef3aed6794a8981de3d9"
 dependencies = [
  "generic-array",
+]
+
+[[package]]
+name = "dictate"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "companion-rpc",
+ "wp2-core",
 ]
 
 [[package]]
@@ -468,8 +497,10 @@ dependencies = [
 name = "gym-log"
 version = "0.1.0"
 dependencies = [
+ "cmf-look",
  "cmf-wp2-app 0.1.0",
  "cmf-wp2-ui",
+ "wp2-core",
 ]
 
 [[package]]
@@ -506,6 +537,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
 dependencies = [
  "digest 0.11.3",
+]
+
+[[package]]
+name = "home-assistant"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+ "companion-rpc",
+ "wp2-core",
 ]
 
 [[package]]
@@ -574,6 +616,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "magic-8-ball"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
 name = "markets"
 version = "0.1.0"
 dependencies = [
@@ -623,6 +673,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "native-app"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "wp2-core",
+]
+
+[[package]]
 name = "nocturne"
 version = "0.1.0"
 dependencies = [
@@ -639,6 +698,30 @@ dependencies = [
 
 [[package]]
 name = "orbit"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
+name = "pebble-carousel"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "face-kit",
+]
+
+[[package]]
+name = "pixel-pet"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
+name = "pong"
 version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
@@ -708,6 +791,22 @@ dependencies = [
 
 [[package]]
 name = "reps"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
+name = "ring-breaker"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
+name = "ring-rush"
 version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
@@ -963,6 +1062,7 @@ dependencies = [
 name = "wallet"
 version = "0.1.0"
 dependencies = [
+ "cmf-look",
  "cmf-wp2-app 0.1.0",
  "cmf-wp2-ui",
  "companion-rpc",
@@ -996,6 +1096,15 @@ version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
  "cmf-wp2-ui",
+]
+
+[[package]]
+name = "watch-replies-x"
+version = "0.1.0"
+dependencies = [
+ "cmf-look",
+ "cmf-wp2-app 0.1.0",
+ "wp2-core",
 ]
 
 [[package]]
