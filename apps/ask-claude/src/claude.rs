@@ -19,9 +19,10 @@ pub const MAX_TOKENS: u32 = 160;
 /// The joined payload is method, url length, url, body.
 pub const BODY_MAX: usize = rpc::JOINED_MAX - 2 - URL.len();
 
-/// Plain ASCII, so its byte count is known: it keeps answers short, plain and sized for a round screen.
+/// Itself plain ASCII, so its byte count is known: it keeps answers short, plain and sized for a round screen.
 pub const SYSTEM: &str = "You answer questions spoken into a small round watch. Reply in plain text: two to four short \
-sentences, under 280 characters. No markdown, lists, headings, emoji or links. Use plain ASCII. If the question is \
+sentences, under 280 characters. No markdown, lists, headings, emoji or links. Answer in the \
+language of the question, in Latin or Cyrillic letters only. If the question is \
 unclear or cut off, say so in one sentence.";
 
 const HEAD: &str = "{\"model\":\"claude-haiku-5-5\",\"max_tokens\":160,\"thinking\":{\"type\":\"disabled\"},\
@@ -97,6 +98,8 @@ pub enum Outcome {
     Refused,
     /// No key, or a key the API refuses (401, 403).
     Key,
+    /// The API account has no credit (402).
+    Credit,
     /// Too many requests or overloaded (429, 529): try again later.
     Busy,
     /// Any other HTTP status, or a body that isn't a Messages answer.
@@ -108,6 +111,7 @@ pub fn read(code: u16, body: &[u8], out: &mut [u8]) -> Outcome {
     match code {
         200 => {}
         401 | 403 => return Outcome::Key,
+        402 => return Outcome::Credit,
         429 | 529 => return Outcome::Busy,
         _ => {
             // an error body names the kind; the status alone is enough here
