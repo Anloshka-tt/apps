@@ -419,6 +419,11 @@ fn api_errors_and_try_again() {
     assert_eq!(s.stage, Stage::Answer);
 
     let id = asked(&mut s, &mut p);
+    let e = br#"{"type":"error","error":{"type":"invalid_request_error","message":"anthropic-version: header is required"}}"#;
+    http_answer(&mut s, id, 400, e);
+    assert_eq!((s.fault, s.code, s.said.as_str()), (Fault::Failed, 400, "anthropic-version: header is required"));
+
+    let id = asked(&mut s, &mut p);
     s.reply(&reply(id, rpc::ASK, 0, 0, &[]), 1_000);
     assert_eq!(s.fault, Fault::AllowWeb);
     // asked again by itself while the phone waits for the user

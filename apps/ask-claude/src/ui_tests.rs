@@ -139,7 +139,7 @@ fn every_screen_builds_within_the_budget() {
     assert_eq!(ui.on, Shown::Answer);
 
     for f in [Fault::Key, Fault::Refused, Fault::VoiceOff, Fault::NoPhone, Fault::MicOld] {
-        ui.error(&mut b, &lv, &mut clock, (f, 400), accent).unwrap();
+        ui.error(&mut b, &lv, &mut clock, (f, 400, ""), accent).unwrap();
     }
     ui.home(&mut b, &lv, &mut clock, &full, accent).unwrap();
     assert_eq!(live(), home_objs, "going home frees all the overlays made");
@@ -160,7 +160,12 @@ fn every_fault_has_words_that_fit_a_label() {
 
 #[test]
 fn an_unknown_error_shows_its_status() {
-    let words = |f, code| crate::ui::fault_words(f, code).as_str().to_string();
+    let words = |f, code| crate::ui::fault_words(f, code, "").as_str().to_string();
+    assert_eq!(
+        crate::ui::fault_words(Fault::Failed, 400, "anthropic-version: header is required").as_str(),
+        "Error 400: anthropic-version: header is required"
+    );
+    assert!(crate::ui::fault_words(Fault::Failed, 400, &"long words ".repeat(30)).as_str().starts_with("Error 400: long words"));
     assert_eq!(words(Fault::Failed, 400), "Claude answered with error 400.");
     assert_eq!(words(Fault::Failed, 0), crate::ui::fault_text(Fault::Failed));
     assert_eq!(words(Fault::Credit, 402), crate::ui::fault_text(Fault::Credit));
