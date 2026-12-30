@@ -33,6 +33,7 @@ mod device {
     use crate::screen::{self, DayView, EventView, MonthView, WidgetView};
     use cmf_wp2_app::lv::{Batch, Lv, LvError};
     use cmf_wp2_app::{Api, BUTTON, LV, MESSAGE, MSG_MAX, Ongoing, PAUSE, RESUME};
+    use cmf_wp2_app::HourFormat;
 
     cmf_wp2_app::entry!(main);
     cmf_wp2_app::app_icon!();
@@ -129,6 +130,8 @@ mod device {
         today: Option<Day>,
         /// The event the chip counts to ([`Model::next`]); the outer `None`: not set since the start.
         chip: Option<Option<i32>>,
+        /// The watch's 12 or 24 hour setting, read on start and `RESUME`; 24 hours when the loader can't say.
+        hours: HourFormat,
     }
 
     impl App {
@@ -149,19 +152,20 @@ mod device {
                 }
             }
             let old = self.view.root();
-            let (m, w, today) = (&*self.model, wall(self.api).unwrap_or(0), self.today);
+            let (m, w, today, hours) = (&*self.model, wall(self.api).unwrap_or(0), self.today, self.hours);
             let r = screen::leave(&mut self.b, old).and_then(|_| match want {
                 Want::Month(m) => {
                     screen::month_view(&mut self.b, &mut flush, m, self.today, &self.marks).map(View::Month)
                 }
                 Want::Widget(d) => {
                     let t = self.today.unwrap_or(d);
-                    screen::widget_view(&mut self.b, &mut flush, t, d, &self.marks, events(m, w, today, d)).map(View::Widget)
+                    screen::widget_view(&mut self.b, &mut flush, t, d, &self.marks, events(m, w, today, d), hours)
+                        .map(View::Widget)
                 }
-                Want::Day(d) => screen::day_view(&mut self.b, &mut flush, d, events(m, w, today, d)).map(View::Day),
+                Want::Day(d) => screen::day_view(&mut self.b, &mut flush, d, events(m, w, today, d), hours).map(View::Day),
                 Want::Event(d, n, page) => match events(m, w, today, d).nth(n) {
-                    Some(e) => screen::event_view(&mut self.b, &mut flush, d, e, page).map(View::Event),
-                    None => screen::day_view(&mut self.b, &mut flush, d, events(m, w, today, d)).map(View::Day),
+                    Some(e) => screen::event_view(&mut self.b, &mut flush, d, e, page, hours).map(View::Event),
+                    None => screen::day_view(&mut self.b, &mut flush, d, events(m, w, today, d), hours).map(View::Day),
                 },
             });
             let r = match r {
@@ -234,6 +238,15 @@ mod device {
             }
         }
 
+        /// The watch's 12 or 24 hour setting, which may have changed while the app was away: the screen follows.
+        fn follow_hours(&mut self) {
+            let hours = self.api.hour_format().unwrap_or(HourFormat::TwentyFour);
+            if hours != self.hours {
+                self.hours = hours;
+                self.refresh();
+            }
+        }
+
         /// A new day since the last look: the screens and the card follow.
         fn tick(&mut self) {
             let now = today(self.api);
@@ -298,7 +311,8 @@ mod device {
             grid: cmf_wp2_app::lv::ROOT,
             cells: [cmf_wp2_app::lv::ROOT; crate::date::CELLS],
         });
-        let mut app = App { api, lv, b, model, marks: Marks::empty(), view: placeholder, today, chip: None };
+        let hours = api.hour_format().unwrap_or(HourFormat::TwentyFour);
+        let mut app = App { api, lv, b, model, marks: Marks::empty(), view: placeholder, today, chip: None, hours };
         app.remark();
         let on_page = api.on_page();
         api.own_back(true); // the right swipe on a day goes back to its month, not out (no-op before ABI 1.3)
@@ -330,6 +344,7 @@ mod device {
                 PAUSE => paused = true,
                 RESUME => {
                     paused = false;
+                    app.follow_hours();
                     app.model.ask_now(api.now());
                     app.tick();
                 }
