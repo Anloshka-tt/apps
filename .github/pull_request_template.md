@@ -28,4 +28,3 @@ Nothing changed on screen? Write "No visible change".
 
 - [ ] I ran this version myself and read the whole diff
 - [ ] New app: its screenshots are in `shots/` and listed in `store.toml`
-- [ ] Someone else's app: I talked to its author: @… (a maintainer only tags them)
