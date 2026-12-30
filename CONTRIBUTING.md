@@ -37,7 +37,7 @@ fit.
   cmf-watch-utils (AGPL-3.0).
 - **The listing tells the truth.** `store.md` says what the app does and what it needs (`## Requirements`). An app
   is listed as soon as it is merged, so merge it when it's ready. A new app has at least one screenshot in
-  `store.toml`.
+  `store.toml`; CI fails without it.
 - **Its settings page is safe.** `settings.html` ([docs/companion.md](docs/companion.md), "A settings page") goes live
   with the merge, with no build or release after it, so read all of it. One readable file: no minified or encoded code
   but the kit's (CI builds that from `settings-ui/` and compares), nothing loaded from

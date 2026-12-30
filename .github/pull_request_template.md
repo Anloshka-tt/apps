@@ -12,7 +12,7 @@ Delete the comments and any section that doesn't apply. Rules: CONTRIBUTING.md
 
 <!--
 Required for a new app and for any change on screen. Drag the images in here.
-New app: every main screen. Change: before and after. From the emulator, the simulator or a photo of the watch, not a mockup.
+New app: every main screen, and at least one in store.toml too, or CI fails. Change: before and after. From the emulator, the simulator or a photo of the watch, not a mockup.
 Nothing changed on screen? Write "No visible change".
 -->
 
