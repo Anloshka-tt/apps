@@ -6,6 +6,7 @@
 //! - As the page next to the watch face (`app_features!(PAGE)`): the week and a day's events. A tap on the date
 //!   opens the month view, a tap on its title comes back.
 //! - The card left of the watch face (`app_features!(WIDGET)`): "Sun 15 Nov" and today's count.
+//! - A chip on the watch face that runs down to the next event with a time (`Api::ongoing`, no phone needed).
 //!
 //! Events for the coming week come from FMC Companion on the phone (`calendar.events`, the `companion-rpc` crate); the watch keeps
 //! the last answer (`model.rs`) and turns it into a count and calendar-coloured dots per day (`marks.rs`). Without
@@ -28,10 +29,10 @@ fn main() {}
 mod device {
     use crate::date::{Day, Month};
     use crate::marks::Marks;
-    use crate::model::{BLOB_MAX, Got, Model, wall_min};
+    use crate::model::{AHEAD_MIN, BLOB_MAX, Got, Model, wall_min};
     use crate::screen::{self, DayView, EventView, MonthView, WidgetView};
     use cmf_wp2_app::lv::{Batch, Lv, LvError};
-    use cmf_wp2_app::{Api, BUTTON, LV, MESSAGE, MSG_MAX, PAUSE, RESUME};
+    use cmf_wp2_app::{Api, BUTTON, LV, MESSAGE, MSG_MAX, Ongoing, PAUSE, RESUME};
     use cmf_wp2_app::HourFormat;
 
     cmf_wp2_app::entry!(main);
@@ -127,6 +128,8 @@ mod device {
         marks: Marks,
         view: View,
         today: Option<Day>,
+        /// The event the chip counts to ([`Model::next`]); the outer `None`: not set since the start.
+        chip: Option<Option<i32>>,
         /// The watch's 12 or 24 hour setting, read on start and `RESUME`; 24 hours when the loader can't say.
         hours: HourFormat,
     }
@@ -205,6 +208,22 @@ mod device {
             if let Some(d) = self.today {
                 self.api.widget("Calendar", screen::card_value(d, &self.marks).as_str());
             }
+        }
+
+        /// The chip on the face, when the next event is another one.
+        fn chip(&mut self) {
+            let Some(w) = wall(self.api) else { return };
+            let next = self.model.next(w);
+            if self.chip == Some(next) {
+                return;
+            }
+            self.chip = Some(next);
+            let past = self.api.time().map_or(0, |t| t.second as u32 * 1000 + t.millis as u32).min(59_999);
+            // -95 on the Watch 3 Pro, -22 on an older loader: no chip
+            self.api.ongoing(next.map(|at| Ongoing::Countdown {
+                total_ms: AHEAD_MIN as u32 * 60_000,
+                left_ms: (at - w) as u32 * 60_000 - past,
+            }));
         }
 
         fn remark(&mut self) {
@@ -293,7 +312,7 @@ mod device {
             cells: [cmf_wp2_app::lv::ROOT; crate::date::CELLS],
         });
         let hours = api.hour_format().unwrap_or(HourFormat::TwentyFour);
-        let mut app = App { api, lv, b, model, marks: Marks::empty(), view: placeholder, today, hours };
+        let mut app = App { api, lv, b, model, marks: Marks::empty(), view: placeholder, today, chip: None, hours };
         app.remark();
         let on_page = api.on_page();
         api.own_back(true); // the right swipe on a day goes back to its month, not out (no-op before ABI 1.3)
@@ -308,7 +327,10 @@ mod device {
             if !paused {
                 app.poll();
             }
-            let e = api.event(if paused { u32::MAX } else { app.model.wait(api.now()).min(TICK_MS) });
+            app.chip();
+            // the page behind the face wakes as an event begins, for the chip of the one after it
+            let begins = || Some(((app.chip?? - wall(api)?).max(1) as u32) * 60_000);
+            let e = api.event(if paused { begins().unwrap_or(u32::MAX) } else { app.model.wait(api.now()).min(TICK_MS) });
             if !paused {
                 app.tick();
             }
