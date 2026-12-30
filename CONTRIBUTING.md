@@ -5,10 +5,7 @@ checks that, and builds and tests the app. The one exception is a change to `set
 
 The same small change in several of your own apps (a time format, a renamed call) goes in one PR, not one per app.
 
-## Open pull requests
-
-At most **three open pull requests per person**. Drafts don't count. Over that, the newest ones are closed without a
-review; reopen one when another is merged or closed. Pick the three you want reviewed first.
+## The description
 
 Fill in the [template](.github/pull_request_template.md) and keep it short. A PR that changes the screen and has no
 screenshots, or whose description is too long to read in two minutes, isn't reviewed until that's fixed.

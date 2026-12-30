@@ -195,8 +195,7 @@ Step-by-step recipes in `.claude/skills/` (plain Markdown, any agent can follow 
    own.
 5. The app stays inside the `Api` table: nothing keeps the motor, the screen or a sensor on after it exits.
 6. An app PR's body is `.github/pull_request_template.md` filled in (`gh pr create --body` doesn't add it): under 150 words
-   outside the checklist, with screenshots. Never tick a box for something the person hasn't done; ask them. Before
-   opening one, check the person has fewer than three open (`gh pr list --author @me --draft=false`).
+   outside the checklist, with screenshots. Never tick a box for something the person hasn't done; ask them.
 
 ## Apps that talk to a phone
 
