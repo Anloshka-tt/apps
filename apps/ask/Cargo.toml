@@ -1,5 +1,5 @@
 [package]
-name = "ask-claude"
+name = "ask"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -13,5 +13,5 @@ cmf-look.workspace = true
 wp2-core.workspace = true
 
 [[bin]]
-name = "ask-claude"
+name = "ask"
 bench = false

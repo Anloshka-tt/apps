@@ -97,7 +97,6 @@ fn reads_refusals_and_errors() {
     assert_eq!(claude::read(200, refusal.as_bytes(), &mut out), Outcome::Refused);
     let err = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
     assert_eq!(claude::read(401, err.as_bytes(), &mut out), Outcome::Key);
-    assert_eq!(claude::read(402, b"{}", &mut out), Outcome::Credit);
     assert_eq!(claude::read(529, b"{}", &mut out), Outcome::Busy);
     assert_eq!(claude::read(500, b"", &mut out), Outcome::Failed(500));
     assert_eq!(claude::read(200, b"<html>", &mut out), Outcome::Failed(200));

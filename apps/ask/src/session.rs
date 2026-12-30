@@ -72,8 +72,6 @@ pub enum Fault {
     WebOff,
     /// No API key, or one the API refuses.
     Key,
-    /// The API account has no credit.
-    Credit,
     Busy,
     /// No network on the phone, or no answer in time.
     Network,
@@ -88,7 +86,7 @@ impl Fault {
     pub fn retry(self) -> Retry {
         match self {
             Fault::TranscribeLate => Retry::Finish,
-            Fault::AllowWeb | Fault::WebOff | Fault::Key | Fault::Credit | Fault::Busy | Fault::Network | Fault::Failed => Retry::Ask,
+            Fault::AllowWeb | Fault::WebOff | Fault::Key | Fault::Busy | Fault::Network | Fault::Failed => Retry::Ask,
             Fault::Refused | Fault::MicOld | Fault::UpdateCompanion | Fault::None => Retry::None,
             _ => Retry::Listen,
         }
@@ -201,8 +199,7 @@ pub struct Session {
     reply: [u8; REPLY_MAX],
     got: u32,
     total: u8,
-    /// The API's HTTP status; 0 until it answers.
-    pub code: u16,
+    code: u16,
     length: usize,
     // both
     out: Option<Out>,
@@ -658,7 +655,6 @@ impl Session {
             }
             Outcome::Refused => self.fail(Fault::Refused),
             Outcome::Key => self.fail(Fault::Key),
-            Outcome::Credit => self.fail(Fault::Credit),
             Outcome::Busy => self.fail(Fault::Busy),
             Outcome::Failed(_) => self.fail(Fault::Failed),
         }
