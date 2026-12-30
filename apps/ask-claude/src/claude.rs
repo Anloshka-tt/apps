@@ -22,7 +22,8 @@ pub const BODY_MAX: usize = rpc::JOINED_MAX - 2 - URL.len();
 /// Itself plain ASCII, so its byte count is known: it keeps answers short, plain and sized for a round screen.
 pub const SYSTEM: &str = "You answer questions spoken into a small round watch. Reply in plain text: two to four short \
 sentences, under 280 characters. No markdown, lists, headings, emoji or links. Answer in the \
-language of the question, in Latin or Cyrillic letters only. If the question is \
+language of the question, in Latin or Cyrillic letters only; asked to tell more or say it simpler, keep the language \
+of your last answer. If the question is \
 unclear or cut off, say so in one sentence.";
 
 const HEAD: &str = "{\"model\":\"claude-haiku-5-5\",\"max_tokens\":160,\"thinking\":{\"type\":\"disabled\"},\

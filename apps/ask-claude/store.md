@@ -1,7 +1,8 @@
-Ask Claude a question out loud and read a short answer a few seconds later. Hold the microphone while you speak and
-let go, or tap it, speak and tap it again. The answer is two to four short sentences, written for the round screen;
-turn the crown or swipe for the rest. **Follow up** asks again with the last question and answer in mind, a few times
-in a row.
+Ask Claude a question out loud and read a short answer a few seconds later. Tap the microphone, wait for the tick and
+speak: a pause sends the question, and so does another tap. Or hold it while you speak and let go. The answer is two
+to four short sentences, written for the round screen; turn the crown or swipe for the rest. **Follow up** asks again
+with the last question and answer in mind, a few times in a row; **Tell me more** and **Say it simpler** do it without
+a word.
 
 The last ten questions and answers stay on the watch, newest first under the microphone: tap one to read it again or
 follow up on it. Long-press **Ask Claude** in Apps and choose **Add widget** for a card with the last answer's first

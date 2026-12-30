@@ -12,11 +12,13 @@ use cmf_wp2_app::lv::*;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     None,
-    /// The microphone (a tap: listen until Send; a hold is handled by the loop).
+    /// The microphone (a tap: listen until a pause or another tap; a hold is handled by the loop).
     Ask,
     /// A history entry.
     Open(usize),
     Send,
+    /// A ready question: an example, or (`true`) one about the answer on screen.
+    Say(&'static str, bool),
     FollowUp,
     Done,
     Retry,
@@ -44,9 +46,12 @@ pub fn shown(s: &Session) -> Shown {
 }
 
 const BINDS: usize = 16;
-/// The ring that follows the voice while listening: its side and thickness.
-const RING: i32 = 238;
-const RING_W: i32 = 8;
+/// The text under the microphone: two lines that stay inside the round glass.
+const LINE_W: i32 = 320;
+const LINE_Y: i16 = 332;
+/// To ask with a tap: on Home while there is no history, and under an answer.
+const EXAMPLES: [&str; 3] = ["Why is the sky blue?", "How to boil an egg?", "Tell me a fun fact"];
+const MORE: [&str; 2] = ["Tell me more", "Say it simpler"];
 /// What a note or a paragraph takes (docs/components.md).
 const NOTE_MAX: usize = 128;
 
@@ -73,9 +78,10 @@ pub struct Ui {
     binds: [(Obj, Action); BINDS],
     n: usize,
     ring: Option<Obj>,
-    elapsed: Option<Obj>,
-    busy: Option<Obj>,
-    question: Option<Obj>,
+    /// The text under the microphone.
+    line: Option<Obj>,
+    cue: Cue,
+    level: i32,
     /// What the overlay shows now, so a change rebuilds it.
     pub on: Shown,
 }
@@ -121,12 +127,27 @@ pub fn fault_words(f: Fault, code: u16, said: &str) -> Buf<NOTE_MAX> {
     out
 }
 
-/// "0:07"
-pub fn elapsed_text(ms: u32) -> Buf<8> {
-    let s = ms / 1000;
-    let mut out = Buf::new();
-    let _ = core::fmt::Write::write_fmt(&mut out, format_args!("{}:{:02}", s / 60, s % 60));
-    out
+/// What to do while the microphone is on.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cue {
+    /// The mic is starting: what is said now is lost.
+    Wait,
+    Speak,
+    /// Started with a tap: a pause sends it.
+    Pause,
+    /// Held: letting go sends it.
+    Release,
+}
+
+impl Cue {
+    pub fn text(self) -> &'static str {
+        match self {
+            Cue::Wait => "One moment",
+            Cue::Speak => "Speak now",
+            Cue::Pause => "Pause to send",
+            Cue::Release => "Release to send",
+        }
+    }
 }
 
 impl Ui {
@@ -138,9 +159,9 @@ impl Ui {
             binds: [(ROOT, Action::None); BINDS],
             n: 0,
             ring: None,
-            elapsed: None,
-            busy: None,
-            question: None,
+            line: None,
+            cue: Cue::Wait,
+            level: 0,
             on: Shown::Home,
         }
     }
@@ -166,9 +187,7 @@ impl Ui {
         }
         self.n = 0;
         self.ring = None;
-        self.elapsed = None;
-        self.busy = None;
-        self.question = None;
+        self.line = None;
         Ok(())
     }
 
@@ -194,7 +213,7 @@ impl Ui {
         Ok(list)
     }
 
-    /// Home: the microphone, then the history, or a hint while there is none. Built again from scratch (the overlay goes too).
+    /// Home: the microphone, then the history, or examples to tap while there is none. Built again from scratch (the overlay goes too).
     #[inline(never)]
     pub fn home(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, h: &History, accent: i32) -> Result<(), LvError> {
         self.drop_overlay(b)?;
@@ -216,6 +235,12 @@ impl Ui {
         }
         b.submit(lv)?;
         self.n = 0;
+        if h.len == 0 {
+            for q in EXAMPLES {
+                let (c, _) = look::button_row(b, list, q)?;
+                self.bind(c, Action::Say(q, false));
+            }
+        }
         for i in 0..h.len {
             let e = h.get(i).unwrap();
             let (c, _, _) = look::value_row(b, list, e.q.as_str(), text::first_sentence(e.a.as_str()))?;
@@ -226,59 +251,72 @@ impl Ui {
         Ok(())
     }
 
-    /// The microphone stays where it was on Home, with the voice around it; `hold`: letting go sends, else a tap on it.
+    /// The microphone stays where it was on Home, in its ring, a line of text under it.
     #[inline(never)]
-    pub fn listening(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, hold: bool, accent: i32) -> Result<(), LvError> {
+    fn mic(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, accent: i32) -> Result<Obj, LvError> {
         let layer = self.cover(b, lv, clock)?;
-        let (mic, face) = look::round_action(b, layer, "", accent)?;
-        look::recording_face(b, mic, face, accent)?;
-        b.align(mic, Align::TopMid, 0, look::TOP as i16)?;
+        let (mic, ring) = look::mic_ring(b, layer, accent)?;
         self.bind(mic, Action::Send);
-        b.submit(lv)?;
-        let ring = look::ring(b, layer, RING, RING_W, 0, accent)?;
-        b.align(ring, Align::TopMid, 0, (look::TOP + (look::MIC - RING) / 2) as i16)?;
         self.ring = Some(ring);
-        let t = look::big_text(b, layer, "0:00", look::MIC)?;
-        b.align(t, Align::TopMid, 0, 326)?;
-        self.elapsed = Some(t);
-        let h = look::hint(b, layer, if hold { "Release to send" } else { "Tap to send" })?;
-        b.align(h, Align::TopMid, 0, 388)?;
+        b.submit(lv)?;
+        Ok(layer)
+    }
+
+    #[inline(never)]
+    pub fn listening(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, accent: i32) -> Result<(), LvError> {
+        let layer = self.mic(b, lv, clock, accent)?;
+        let l = look::lines(b, layer, Cue::Wait.text(), LINE_W, 2)?;
+        b.align(l, Align::TopMid, 0, LINE_Y)?;
+        self.line = Some(l);
+        self.cue = Cue::Wait;
+        self.level = 0;
         self.on = Shown::Listening;
         b.submit(lv)
     }
 
-    /// The ring follows the voice (`level` 0-100) once the mic is measured; the time counts up.
+    /// The ring follows the voice (`level` 0-100: up at once, down slowly), the line says what to do.
     #[inline(never)]
-    pub fn listening_update(&mut self, b: &mut Batch, live: bool, level: i32, ms: u32, _accent: i32) -> Result<(), LvError> {
+    pub fn listening_update(&mut self, b: &mut Batch, cue: Cue, level: i32) -> Result<(), LvError> {
+        self.level = level.clamp(0, 100).max(self.level * 3 / 4);
         if let Some(r) = self.ring {
-            b.value(r, if live { level.clamp(0, 100) } else { 0 }, false)?;
+            look::level(b, r, self.level)?;
         }
-        if let Some(t) = self.elapsed {
-            b.text(t, elapsed_text(ms).as_str())?;
+        if let Some(l) = self.line
+            && cue != self.cue
+        {
+            self.cue = cue;
+            b.text(l, cue.text())?;
         }
         Ok(())
     }
 
+    /// Listening goes on into this in place: only the ring and the line change.
     #[inline(never)]
     pub fn thinking(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, accent: i32) -> Result<(), LvError> {
-        let list = self.cover_list(b, lv, clock, None)?;
-        let (text, ring) = look::busy(b, list, "One moment", accent)?;
-        self.question = Some(text);
-        self.busy = Some(ring);
+        if self.on != Shown::Listening {
+            self.listening(b, lv, clock, accent)?;
+        }
+        // the microphone has nothing to send any more
+        self.n = 0;
+        if let Some(l) = self.line {
+            b.text(l, "Thinking")?;
+        }
         self.on = Shown::Thinking;
         b.submit(lv)
     }
 
-    /// The question once it is heard, and the ring turning while the phone works.
+    /// The ring turns while the phone works; the question, once it is heard.
     #[inline(never)]
     pub fn thinking_update(&mut self, b: &mut Batch, question: &str, step: u32) -> Result<(), LvError> {
         if !question.is_empty() {
             // once: the label goes with it
-            if let Some(l) = self.question.take() {
-                b.text(l, question)?;
+            if let Some(l) = self.line.take() {
+                let mut q = Buf::<NOTE_MAX>::new();
+                text::short(question, NOTE_MAX, &mut q);
+                b.text(l, q.as_str())?;
             }
         }
-        if let Some(r) = self.busy {
+        if let Some(r) = self.ring {
             look::turn(b, r, step)?;
         }
         Ok(())
@@ -305,6 +343,11 @@ impl Ui {
             b.submit(lv)?;
             let c = look::mic_action(b, list, "Follow up", accent)?;
             self.bind(c, Action::FollowUp);
+            for q in MORE {
+                let (c, _) = look::button_row(b, list, q)?;
+                self.bind(c, Action::Say(q, true));
+            }
+            b.submit(lv)?;
         }
         let (d, _) = look::button_row(b, list, "Done")?;
         self.bind(d, Action::Done);

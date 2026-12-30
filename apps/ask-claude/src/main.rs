@@ -1,9 +1,9 @@
-//! Ask Claude: hold the microphone (or tap it, and again to send), speak, and a short answer comes back in a few
-//! seconds, written for the round screen. The phone does the work: FMC Companion turns the speech into text
-//! (`audio.transcribe` on a `SpeechSession`, the phone's own recognizer) and sends the question to the Claude
-//! Messages API (`http.request`, with the user's API key, which the settings page keeps on the phone). Follow up asks
-//! again with the last exchange as context; the last ten questions and answers stay on the watch; the widget card
-//! shows the last answer's first line.
+//! Ask Claude: tap the microphone and speak (a pause sends it, `pause`) or hold it and let go, and a short answer
+//! comes back in a few seconds, written for the round screen. The phone does the work: FMC Companion turns the speech
+//! into text (`audio.transcribe` on a `SpeechSession`, the phone's own recognizer) and sends the question to the
+//! Claude Messages API (`http.request`, with the user's API key, which the settings page keeps on the phone). Follow
+//! up asks again with the last exchange as context; the last ten questions and answers stay on the watch; the widget
+//! card shows the last answer's first line.
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
@@ -14,6 +14,8 @@ mod claude;
 mod history;
 #[cfg_attr(not(target_os = "none"), allow(dead_code))]
 mod json;
+#[cfg_attr(not(target_os = "none"), allow(dead_code))]
+mod pause;
 #[cfg_attr(not(target_os = "none"), allow(dead_code))]
 mod session;
 #[cfg_attr(not(target_os = "none"), allow(dead_code))]
@@ -35,9 +37,10 @@ cmf_look::glyph_slots!(1);
 mod device {
     use crate::capture::Mic;
     use crate::history::{BLOB_MAX, History};
+    use crate::pause::Ear;
     use crate::session::{Session, Stage};
     use crate::text::{self, Buf};
-    use crate::ui::{self, Action, Shown, Ui};
+    use crate::ui::{self, Action, Cue, Shown, Ui};
     use cmf_look::{Clock, Taps};
     use cmf_wp2_app::lv::{Batch, Lv, LvError, Obj};
     use cmf_wp2_app::{Api, BUTTON, LV, MSG_MAX, PAUSE, RESUME};
@@ -53,7 +56,13 @@ mod device {
     const THINK_STEP_MS: u32 = 100;
     /// The buzz that says the answer (or an error) is there: the wrist may be down by then.
     const BUZZ_MS: u32 = 60;
+    /// The tick that says the mic is on, or the question is sent; and how long the mic still hears it.
+    const TICK_MS: u32 = 22;
+    const TICK_HEARD_MS: u32 = 200;
+    /// The mic's level for a full ring: speech peaks near 3500 on a real watch.
+    const LOUD: i32 = 4000;
     const BUZZ_DUTY: u16 = 600;
+    const TICK_DUTY: u16 = 520;
     const BUZZ_HZ: u16 = 175;
 
     // the session's buffers (speech queue, request, answer) and the history: not on the 8 KiB stack
@@ -75,6 +84,12 @@ mod device {
         hold: bool,
         /// When the motor stops, while it runs.
         buzz: Option<u32>,
+        /// Hears the pause that ends a question; since when, once the mic gives sound.
+        ear: Ear,
+        live_at: Option<u32>,
+        /// The next look at the mic's level.
+        look_at: u32,
+        level: i32,
         taps: Taps,
     }
 
@@ -85,10 +100,56 @@ mod device {
             }
         }
 
+        fn buzz(&mut self, duty: u16, ms: u32) {
+            if self.api.vibrate(duty, BUZZ_HZ) == 0 {
+                self.buzz = Some(self.api.now().wrapping_add(ms));
+            }
+        }
+
+        fn open_mic(&mut self) -> i32 {
+            self.ear = Ear::new();
+            self.live_at = None;
+            self.look_at = self.api.now();
+            self.level = 0;
+            self.mic.start(self.api)
+        }
+
+        /// The mic's level, once a frame: for the ring, and to send a question started with a tap when it ends.
+        #[inline(never)]
+        fn hear(&mut self, now: u32) {
+            if (now.wrapping_sub(self.look_at) as i32) < 0 {
+                return;
+            }
+            self.look_at = now.wrapping_add(LISTEN_FRAME_MS);
+            let raw = self.mic.take_level();
+            match self.live_at {
+                None if self.mic.live() => {
+                    self.live_at = Some(now);
+                    self.buzz(TICK_DUTY, TICK_MS);
+                }
+                Some(at) if now.wrapping_sub(at) >= TICK_HEARD_MS => {
+                    self.level = raw * 100 / LOUD;
+                    if self.ear.hear(raw, now) && !self.hold {
+                        self.release();
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        fn cue(&self) -> Cue {
+            match (self.live_at, self.hold) {
+                (None, _) => Cue::Wait,
+                (_, true) => Cue::Release,
+                _ if self.ear.heard() => Cue::Pause,
+                _ => Cue::Speak,
+            }
+        }
+
         #[inline(never)]
         fn listen(&mut self, follow_up: bool) {
             let now = self.api.now();
-            let rc = self.mic.start(self.api);
+            let rc = self.open_mic();
             if rc == 0 {
                 self.s.listen(now, follow_up);
             } else {
@@ -107,6 +168,7 @@ mod device {
             self.mic.flush(|b| s.block(b));
             self.mic.close(self.api);
             self.s.release();
+            self.buzz(TICK_DUTY, TICK_MS);
         }
 
         #[inline(never)]
@@ -132,10 +194,10 @@ mod device {
                 Action::Send => self.release(),
                 Action::Done | Action::Back => self.back(),
                 Action::FollowUp => self.listen(true),
+                Action::Say(q, about) => self.s.say(now, q, about),
                 Action::Retry => {
                     if !self.s.retry(now) {
-                        self.mic.close(self.api);
-                        let again = self.mic.start(self.api);
+                        let again = self.open_mic();
                         if again == 0 {
                             self.s.listen_again(now);
                         } else {
@@ -164,7 +226,7 @@ mod device {
                 return;
             }
             self.s.fresh = false;
-            self.h.add(self.s.question.as_str(), self.s.answer.as_str());
+            self.h.add(self.s.topic.as_str(), self.s.answer.as_str());
             let n = self.h.save(self.blob);
             let _ = self.api.save(&self.blob[..n]);
             let mut line = Buf::<39>::new();
@@ -180,14 +242,16 @@ mod device {
                 self.taps.screen_changed(now);
                 // nobody touches the screen while they speak and wait
                 self.api.keep_screen_on(matches!(want, Shown::Listening | Shown::Thinking));
-                if self.ui.on == Shown::Thinking && want != Shown::Home && self.api.vibrate(BUZZ_DUTY, BUZZ_HZ) == 0 {
-                    self.buzz = Some(now.wrapping_add(BUZZ_MS));
+                if self.ui.on == Shown::Thinking && want != Shown::Home {
+                    self.buzz(BUZZ_DUTY, BUZZ_MS);
                 }
-                // a clock of its own for each screen (one holds four labels)
-                *clock = Clock::new(self.api);
+                // a clock of its own for each screen (one holds four labels); Listening turns into Thinking in place
+                if (self.ui.on, want) != (Shown::Listening, Shown::Thinking) {
+                    *clock = Clock::new(self.api);
+                }
                 match want {
                     Shown::Home => self.ui.home(b, lv, clock, self.h, self.accent)?,
-                    Shown::Listening => self.ui.listening(b, lv, clock, self.hold, self.accent)?,
+                    Shown::Listening => self.ui.listening(b, lv, clock, self.accent)?,
                     Shown::Thinking => self.ui.thinking(b, lv, clock, self.accent)?,
                     Shown::Answer => self.ui.answer(b, lv, clock, self.s, self.accent)?,
                     Shown::Error => self.ui.error(b, lv, clock, (self.s.fault, self.s.code, self.s.said.as_str()), self.accent)?,
@@ -195,14 +259,10 @@ mod device {
             }
             match want {
                 Shown::Listening => {
-                    let ms = self.api.now().wrapping_sub(self.s.started_at);
-                    let level = self.mic.take_level();
-                    self.ui.listening_update(b, self.mic.live(), level, ms, self.accent)?;
+                    self.ui.listening_update(b, self.cue(), self.level)?;
                 }
                 Shown::Thinking => {
-                    let mut q = Buf::<120>::new();
-                    text::short(self.s.question.as_str(), 120, &mut q);
-                    self.ui.thinking_update(b, q.as_str(), step)?;
+                    self.ui.thinking_update(b, self.s.question.as_str(), step)?;
                 }
                 _ => {}
             }
@@ -233,6 +293,10 @@ mod device {
                 accent: cmf_look::accent(api),
                 hold: false,
                 buzz: None,
+                ear: Ear::new(),
+                live_at: None,
+                look_at: 0,
+                level: 0,
                 taps: Taps::new(),
             }
         };
@@ -259,6 +323,8 @@ mod device {
                         app.s.mic_failed(false);
                     } else if app.s.full() {
                         app.release();
+                    } else {
+                        app.hear(now);
                     }
                 } else if app.mic.running() && app.s.stage != Stage::Listening {
                     app.mic.close(api);
