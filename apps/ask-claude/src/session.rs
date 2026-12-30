@@ -72,6 +72,8 @@ pub enum Fault {
     WebOff,
     /// No API key, or one the API refuses.
     Key,
+    /// The API account has no credit.
+    Credit,
     Busy,
     /// No network on the phone, or no answer in time.
     Network,
@@ -86,7 +88,7 @@ impl Fault {
     pub fn retry(self) -> Retry {
         match self {
             Fault::TranscribeLate => Retry::Finish,
-            Fault::AllowWeb | Fault::WebOff | Fault::Key | Fault::Busy | Fault::Network | Fault::Failed => Retry::Ask,
+            Fault::AllowWeb | Fault::WebOff | Fault::Key | Fault::Credit | Fault::Busy | Fault::Network | Fault::Failed => Retry::Ask,
             Fault::Refused | Fault::MicOld | Fault::UpdateCompanion | Fault::None => Retry::None,
             _ => Retry::Listen,
         }
@@ -199,7 +201,10 @@ pub struct Session {
     reply: [u8; REPLY_MAX],
     got: u32,
     total: u8,
-    code: u16,
+    /// The API's HTTP status; 0 until it answers.
+    pub code: u16,
+    /// What the API said was wrong, with [`Fault::Failed`]; empty when it said nothing.
+    pub said: Buf<400>,
     length: usize,
     // both
     out: Option<Out>,
@@ -241,6 +246,7 @@ impl Session {
             got: 0,
             total: 0,
             code: 0,
+            said: Buf::new(),
             length: 0,
             out: None,
             next_id: 0,
@@ -431,6 +437,7 @@ impl Session {
         self.total = 0;
         self.length = 0;
         self.code = 0;
+        self.said.clear();
         self.stage = Stage::Asking;
         self.fault = Fault::None;
         self.out = Some(Out::Part(0));
@@ -655,8 +662,13 @@ impl Session {
             }
             Outcome::Refused => self.fail(Fault::Refused),
             Outcome::Key => self.fail(Fault::Key),
+            Outcome::Credit => self.fail(Fault::Credit),
             Outcome::Busy => self.fail(Fault::Busy),
-            Outcome::Failed(_) => self.fail(Fault::Failed),
+            Outcome::Failed(_) => {
+                let n = claude::complaint(&self.reply[..self.length], raw);
+                text::plain(core::str::from_utf8(&raw[..n]).unwrap_or(""), &mut self.said);
+                self.fail(Fault::Failed);
+            }
         }
     }
 

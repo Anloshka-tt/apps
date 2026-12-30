@@ -1,8 +1,9 @@
-//! Ask: hold the Ask card (or tap it, then Send), speak, and a short answer comes back in a few seconds, written for
-//! the round screen. The phone does the work: FMC Companion turns the speech into text (`audio.transcribe` on a
-//! `SpeechSession`, the phone's own recognizer) and sends the question to the Claude Messages API (`http.request`, with
-//! the user's API key, which the settings page keeps on the phone). Follow up asks again with the last exchange as context; the last ten
-//! questions and answers stay on the watch; the widget card shows the last answer's first line.
+//! Ask Claude: hold the microphone (or tap it, and again to send), speak, and a short answer comes back in a few
+//! seconds, written for the round screen. The phone does the work: FMC Companion turns the speech into text
+//! (`audio.transcribe` on a `SpeechSession`, the phone's own recognizer) and sends the question to the Claude
+//! Messages API (`http.request`, with the user's API key, which the settings page keeps on the phone). Follow up asks
+//! again with the last exchange as context; the last ten questions and answers stay on the watch; the widget card
+//! shows the last answer's first line.
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
 #[cfg(target_os = "none")]
@@ -27,8 +28,8 @@ mod ui_tests;
 #[cfg(not(target_os = "none"))]
 fn main() {}
 
-// the Cancel and Confirm buttons, the error's alert, and room for a changed accent
-cmf_look::glyph_slots!(5);
+// the error's alert
+cmf_look::glyph_slots!(1);
 
 #[cfg(target_os = "none")]
 mod device {
@@ -45,11 +46,15 @@ mod device {
     cmf_wp2_app::app_icon!();
     cmf_wp2_app::app_features!(cmf_wp2_app::WIDGET);
 
-    /// LVGL's event codes on the Ask card, besides the press and the click `Taps` reads.
+    /// LVGL's event codes on the microphone, besides the press and the click `Taps` reads.
     const LONG_PRESSED: i16 = 5;
     const RELEASED: i16 = 8;
     const LISTEN_FRAME_MS: u32 = 80;
-    const THINK_STEP_MS: u32 = 400;
+    const THINK_STEP_MS: u32 = 100;
+    /// The buzz that says the answer (or an error) is there: the wrist may be down by then.
+    const BUZZ_MS: u32 = 60;
+    const BUZZ_DUTY: u16 = 600;
+    const BUZZ_HZ: u16 = 175;
 
     // the session's buffers (speech queue, request, answer) and the history: not on the 8 KiB stack
     static mut SESSION: Session = Session::new();
@@ -66,8 +71,10 @@ mod device {
         mic: &'static mut Mic,
         blob: &'static mut [u8; BLOB_MAX],
         accent: i32,
-        /// The Ask card is held: letting go sends.
+        /// The microphone is held: letting go sends.
         hold: bool,
+        /// When the motor stops, while it runs.
+        buzz: Option<u32>,
         taps: Taps,
     }
 
@@ -123,7 +130,7 @@ mod device {
                     }
                 }
                 Action::Send => self.release(),
-                Action::Cancel | Action::Done | Action::Back => self.back(),
+                Action::Done | Action::Back => self.back(),
                 Action::FollowUp => self.listen(true),
                 Action::Retry => {
                     if !self.s.retry(now) {
@@ -139,6 +146,17 @@ mod device {
             }
         }
 
+        /// Stops the motor in time; how long until then.
+        fn quiet(&mut self, now: u32) -> u32 {
+            let left = self.buzz.map_or(i32::MAX, |end| end.wrapping_sub(now) as i32);
+            if left <= 0 {
+                self.api.vibrate(0, BUZZ_HZ);
+                self.buzz = None;
+                return u32::MAX;
+            }
+            if self.buzz.is_some() { left as u32 } else { u32::MAX }
+        }
+
         /// A new answer: into the history (saved) and the widget card.
         #[inline(never)]
         fn keep(&mut self) {
@@ -151,7 +169,7 @@ mod device {
             let _ = self.api.save(&self.blob[..n]);
             let mut line = Buf::<39>::new();
             text::two_lines(text::first_sentence(self.s.answer.as_str()), 19, 39, &mut line);
-            let _ = self.api.widget("Ask", line.as_str());
+            let _ = self.api.widget("Ask Claude", line.as_str());
         }
 
         #[inline(never)]
@@ -160,14 +178,19 @@ mod device {
             if want != self.ui.on {
                 let now = self.api.now();
                 self.taps.screen_changed(now);
+                // nobody touches the screen while they speak and wait
+                self.api.keep_screen_on(matches!(want, Shown::Listening | Shown::Thinking));
+                if self.ui.on == Shown::Thinking && want != Shown::Home && self.api.vibrate(BUZZ_DUTY, BUZZ_HZ) == 0 {
+                    self.buzz = Some(now.wrapping_add(BUZZ_MS));
+                }
                 // a clock of its own for each screen (one holds four labels)
                 *clock = Clock::new(self.api);
                 match want {
                     Shown::Home => self.ui.home(b, lv, clock, self.h, self.accent)?,
-                    Shown::Listening => self.ui.listening(b, lv, clock, self.accent)?,
-                    Shown::Thinking => self.ui.thinking(b, lv, clock, self.s.question.as_str(), self.accent)?,
+                    Shown::Listening => self.ui.listening(b, lv, clock, self.hold, self.accent)?,
+                    Shown::Thinking => self.ui.thinking(b, lv, clock, self.accent)?,
                     Shown::Answer => self.ui.answer(b, lv, clock, self.s, self.accent)?,
-                    Shown::Error => self.ui.error(b, lv, clock, self.s.fault, self.accent)?,
+                    Shown::Error => self.ui.error(b, lv, clock, (self.s.fault, self.s.code, self.s.said.as_str()), self.accent)?,
                 }
             }
             match want {
@@ -177,10 +200,9 @@ mod device {
                     self.ui.listening_update(b, self.mic.live(), level, ms, self.accent)?;
                 }
                 Shown::Thinking => {
-                    let q = if self.s.question.is_empty() { "..." } else { self.s.question.as_str() };
-                    let mut shown = Buf::<120>::new();
-                    text::short(q, 120, &mut shown);
-                    self.ui.thinking_update(b, shown.as_str(), step)?;
+                    let mut q = Buf::<120>::new();
+                    text::short(self.s.question.as_str(), 120, &mut q);
+                    self.ui.thinking_update(b, q.as_str(), step)?;
                 }
                 _ => {}
             }
@@ -210,6 +232,7 @@ mod device {
                 blob: &mut *core::ptr::addr_of_mut!(BLOB),
                 accent: cmf_look::accent(api),
                 hold: false,
+                buzz: None,
                 taps: Taps::new(),
             }
         };
@@ -263,7 +286,8 @@ mod device {
                 Shown::Thinking => THINK_STEP_MS,
                 _ => clock.wait(api).unwrap_or(u32::MAX),
             };
-            let wait = if paused { u32::MAX } else { app.s.wait(now).min(frame) };
+            let quiet = app.quiet(now);
+            let wait = if paused { quiet } else { app.s.wait(now).min(frame).min(quiet) };
             let e = api.event(wait);
             while let Some(r) = api.recv(&mut msg) {
                 app.s.reply(r, api.now());
@@ -318,7 +342,7 @@ mod device {
                 _ => {
                     if let Some(o) = app.taps.event(&e, api.now()) {
                         let a = app.ui.action(o);
-                        // the click that ends a hold on the Ask card is not a tap
+                        // the click that ends a hold on the microphone is not a tap
                         if !(a == Action::Ask && app.s.stage != Stage::Idle) {
                             app.tap(a);
                         }

@@ -120,12 +120,12 @@ fn every_screen_builds_within_the_budget() {
     let home_objs = live();
     assert_eq!(ui.action(ui.ask), Action::Ask);
 
-    ui.listening(&mut b, &lv, &mut clock, accent).unwrap();
+    ui.listening(&mut b, &lv, &mut clock, false, accent).unwrap();
     for (i, lvl) in [0, 40, 100, 100, 10].iter().enumerate() {
         ui.listening_update(&mut b, i > 0, *lvl, i as u32 * 900, accent).unwrap();
         b.submit(&lv).unwrap();
     }
-    ui.thinking(&mut b, &lv, &mut clock, "...", accent).unwrap();
+    ui.thinking(&mut b, &lv, &mut clock, accent).unwrap();
     for step in 0..4 {
         ui.thinking_update(&mut b, "What is the tallest mountain in the whole world, and how tall is it?", step).unwrap();
         b.submit(&lv).unwrap();
@@ -139,7 +139,7 @@ fn every_screen_builds_within_the_budget() {
     assert_eq!(ui.on, Shown::Answer);
 
     for f in [Fault::Key, Fault::Refused, Fault::VoiceOff, Fault::NoPhone, Fault::MicOld] {
-        ui.error(&mut b, &lv, &mut clock, f, accent).unwrap();
+        ui.error(&mut b, &lv, &mut clock, (f, 400, ""), accent).unwrap();
     }
     ui.home(&mut b, &lv, &mut clock, &full, accent).unwrap();
     assert_eq!(live(), home_objs, "going home frees all the overlays made");
@@ -151,9 +151,22 @@ fn every_screen_builds_within_the_budget() {
 #[test]
 fn every_fault_has_words_that_fit_a_label() {
     use crate::session::Fault::*;
-    for f in [Mic, MicOld, TooShort, NoSpeech, NoPhone, AllowVoice, VoiceOff, UpdateCompanion, Transcribe, AllowWeb, WebOff, Key, Busy, Network, Refused, Failed] {
+    for f in [Mic, MicOld, TooShort, NoSpeech, NoPhone, AllowVoice, VoiceOff, UpdateCompanion, Transcribe, AllowWeb, WebOff, Key, Credit, Busy, Network, Refused, Failed] {
         let t = crate::ui::fault_text(f);
         assert!(!t.is_empty() && t.len() <= 128 && t.is_ascii(), "{f:?}");
         assert!(!t.contains('\u{2014}'));
     }
+}
+
+#[test]
+fn an_unknown_error_shows_its_status() {
+    let words = |f, code| crate::ui::fault_words(f, code, "").as_str().to_string();
+    assert_eq!(
+        crate::ui::fault_words(Fault::Failed, 400, "anthropic-version: header is required").as_str(),
+        "Error 400: anthropic-version: header is required"
+    );
+    assert!(crate::ui::fault_words(Fault::Failed, 400, &"long words ".repeat(30)).as_str().starts_with("Error 400: long words"));
+    assert_eq!(words(Fault::Failed, 400), "Claude answered with error 400.");
+    assert_eq!(words(Fault::Failed, 0), crate::ui::fault_text(Fault::Failed));
+    assert_eq!(words(Fault::Credit, 402), crate::ui::fault_text(Fault::Credit));
 }

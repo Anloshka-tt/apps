@@ -51,7 +51,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "ask"
+name = "ask-claude"
 version = "0.1.0"
 dependencies = [
  "cmf-look",

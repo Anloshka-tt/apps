@@ -1,23 +1,22 @@
 //! The screens, built from the native components (`cmf-look`, docs/components.md). Home stays built under everything
-//! else, so the Ask card that is held while the mic listens keeps its press; Listening, Thinking, Answer and Error
+//! else, so the microphone that is held while it listens keeps its press; Listening, Thinking, Answer and Error
 //! cover it (a black layer, and a list on it), built when the stage changes and deleted with it.
 
 use crate::history::History;
 use crate::session::{Fault, Retry, Session, Stage};
 use crate::text::{self, Buf};
-use cmf_look::{self as look, Fill, Glyph};
+use cmf_look::{self as look, Glyph};
 use cmf_wp2_app::lv::*;
 
 /// What a tap does.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
     None,
-    /// The Ask card (a tap: listen until Send; a hold is handled by the loop).
+    /// The microphone (a tap: listen until Send; a hold is handled by the loop).
     Ask,
     /// A history entry.
     Open(usize),
     Send,
-    Cancel,
     FollowUp,
     Done,
     Retry,
@@ -46,10 +45,8 @@ pub fn shown(s: &Session) -> Shown {
 
 const BINDS: usize = 16;
 /// The ring that follows the voice while listening: its side and thickness.
-const RING: i32 = 200;
-const RING_W: i32 = 14;
-/// Where the ring and the time sit, from the screen's middle.
-const RING_DY: i16 = -20;
+const RING: i32 = 238;
+const RING_W: i32 = 8;
 /// What a note or a paragraph takes (docs/components.md).
 const NOTE_MAX: usize = 128;
 
@@ -92,18 +89,36 @@ pub fn fault_text(f: Fault) -> &'static str {
         Fault::TooShort => "That was too short to hear.",
         Fault::NoSpeech => "Didn't catch that.",
         Fault::NoPhone => "Can't reach your phone. Open FMC Companion.",
-        Fault::AllowVoice => "Allow Speech transcription for Ask in FMC Companion on your phone.",
-        Fault::VoiceOff => "Turn on Speech transcription for Ask in FMC Companion on your phone.",
+        Fault::AllowVoice => "Allow Speech transcription for Ask Claude in FMC Companion on your phone.",
+        Fault::VoiceOff => "Turn on Speech transcription for Ask Claude in FMC Companion on your phone.",
         Fault::UpdateCompanion => "Update FMC Companion to ask by voice.",
         Fault::Transcribe | Fault::TranscribeLate => "Couldn't turn your voice into text.",
-        Fault::AllowWeb => "Allow api.anthropic.com for Ask in FMC Companion on your phone.",
-        Fault::WebOff => "Turn on api.anthropic.com for Ask in FMC Companion.",
-        Fault::Key => "Add your API key in Ask's settings in FMC Companion.",
+        Fault::AllowWeb => "Allow api.anthropic.com for Ask Claude in FMC Companion on your phone.",
+        Fault::WebOff => "Turn on api.anthropic.com for Ask Claude in FMC Companion.",
+        Fault::Key => "Add your API key in Ask Claude's settings in FMC Companion.",
+        Fault::Credit => "No API credit left. Add some at console.anthropic.com.",
         Fault::Busy => "Too many questions right now. Try again in a moment.",
         Fault::Network => "No answer. Check your phone's connection.",
         Fault::Refused => "No answer for that one.",
         Fault::Failed => "Something went wrong with the answer.",
     }
+}
+
+/// [`fault_text`], or what the API itself said (`said`) or its HTTP status when we have nothing better.
+pub fn fault_words(f: Fault, code: u16, said: &str) -> Buf<NOTE_MAX> {
+    let mut out = Buf::new();
+    if f == Fault::Failed && code != 0 && code != 200 {
+        if said.is_empty() {
+            let _ = core::fmt::Write::write_fmt(&mut out, format_args!("Claude answered with error {code}."));
+        } else {
+            let mut line = Buf::<NOTE_MAX>::new();
+            text::short(said, NOTE_MAX - 11, &mut line);
+            let _ = core::fmt::Write::write_fmt(&mut out, format_args!("Error {code}: {}", line.as_str()));
+        }
+    } else {
+        out.push(fault_text(f));
+    }
+    out
 }
 
 /// "0:07"
@@ -179,7 +194,7 @@ impl Ui {
         Ok(list)
     }
 
-    /// Home: the Ask card, then the history or its empty state. Built again from scratch (the overlay goes too).
+    /// Home: the microphone, then the history, or a hint while there is none. Built again from scratch (the overlay goes too).
     #[inline(never)]
     pub fn home(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, h: &History, accent: i32) -> Result<(), LvError> {
         self.drop_overlay(b)?;
@@ -191,12 +206,14 @@ impl Ui {
         clock.add(b, layer)?;
         let (list, _) = look::list(b)?;
         self.home = Some(Screen { layer, list: Some(list) });
-        let (card, _) = look::action_row(b, list, "Ask", accent)?;
+        let mic = look::mic_action(b, list, if h.len == 0 { "Tap or hold to ask" } else { "" }, accent)?;
         // a hold talks while it lasts
-        b.events(card, &[Ev::LongPressed, Ev::Released])?;
-        self.ask = card;
+        b.events(mic, &[Ev::LongPressed, Ev::Released])?;
+        self.ask = mic;
         b.submit(lv)?;
-        look::note(b, list, if h.len == 0 { "No questions yet" } else { "History" })?;
+        if h.len > 0 {
+            look::note(b, list, "History")?;
+        }
         b.submit(lv)?;
         self.n = 0;
         for i in 0..h.len {
@@ -209,21 +226,23 @@ impl Ui {
         Ok(())
     }
 
+    /// The microphone stays where it was on Home, with the voice around it; `hold`: letting go sends, else a tap on it.
     #[inline(never)]
-    pub fn listening(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, accent: i32) -> Result<(), LvError> {
+    pub fn listening(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, hold: bool, accent: i32) -> Result<(), LvError> {
         let layer = self.cover(b, lv, clock)?;
-        look::caption(b, layer, "Listening")?;
-        let ring = look::ring(b, layer, RING, RING_W, 0, accent)?;
-        b.align(ring, Align::Center, 0, RING_DY)?;
-        self.ring = Some(ring);
-        let t = look::big_text(b, layer, "0:00", RING - 2 * RING_W)?;
-        b.align(t, Align::Center, 0, RING_DY)?;
-        self.elapsed = Some(t);
+        let (mic, face) = look::round_action(b, layer, "", accent)?;
+        look::recording_face(b, mic, face, accent)?;
+        b.align(mic, Align::TopMid, 0, look::TOP as i16)?;
+        self.bind(mic, Action::Send);
         b.submit(lv)?;
-        let no = look::round(b, layer, look::ROUND_LEFT, Fill::Grey, Glyph::Cancel)?;
-        let yes = look::round(b, layer, look::ROUND_RIGHT, Fill::Accent(accent), Glyph::Confirm)?;
-        self.bind(no.obj, Action::Cancel);
-        self.bind(yes.obj, Action::Send);
+        let ring = look::ring(b, layer, RING, RING_W, 0, accent)?;
+        b.align(ring, Align::TopMid, 0, (look::TOP + (look::MIC - RING) / 2) as i16)?;
+        self.ring = Some(ring);
+        let t = look::big_text(b, layer, "0:00", look::MIC)?;
+        b.align(t, Align::TopMid, 0, 326)?;
+        self.elapsed = Some(t);
+        let h = look::hint(b, layer, if hold { "Release to send" } else { "Tap to send" })?;
+        b.align(h, Align::TopMid, 0, 388)?;
         self.on = Shown::Listening;
         b.submit(lv)
     }
@@ -241,29 +260,26 @@ impl Ui {
     }
 
     #[inline(never)]
-    pub fn thinking(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, question: &str, accent: i32) -> Result<(), LvError> {
-        let list = self.cover_list(b, lv, clock, Some("Thinking"))?;
-        let mut q = Buf::<{ NOTE_MAX }>::new();
-        text::short(question, NOTE_MAX, &mut q);
-        self.question = Some(look::paragraph(b, list, q.as_str())?);
-        self.busy = Some(look::progress(b, list, look::CARD_W, 0, accent)?);
-        b.submit(lv)?;
-        let (no, _) = look::button_row(b, list, "Cancel")?;
-        self.bind(no, Action::Cancel);
+    pub fn thinking(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, accent: i32) -> Result<(), LvError> {
+        let list = self.cover_list(b, lv, clock, None)?;
+        let (text, ring) = look::busy(b, list, "One moment", accent)?;
+        self.question = Some(text);
+        self.busy = Some(ring);
         self.on = Shown::Thinking;
         b.submit(lv)
     }
 
-    /// The question once heard, and the bar filling while the phone works.
+    /// The question once it is heard, and the ring turning while the phone works.
     #[inline(never)]
     pub fn thinking_update(&mut self, b: &mut Batch, question: &str, step: u32) -> Result<(), LvError> {
-        if let Some(l) = self.question {
-            let mut q = Buf::<{ NOTE_MAX }>::new();
-            text::short(question, NOTE_MAX, &mut q);
-            b.text(l, q.as_str())?;
+        if !question.is_empty() {
+            // once: the label goes with it
+            if let Some(l) = self.question.take() {
+                b.text(l, question)?;
+            }
         }
-        if let (Shown::Thinking, Some(bar)) = (self.on, self.busy) {
-            b.value(bar, (step % 6 * 20) as i32, true)?;
+        if let Some(r) = self.busy {
+            look::turn(b, r, step)?;
         }
         Ok(())
     }
@@ -286,7 +302,8 @@ impl Ui {
             look::paragraph(b, list, "...")?;
         }
         if s.can_follow_up() {
-            let (c, _) = look::action_row(b, list, "Follow up", accent)?;
+            b.submit(lv)?;
+            let c = look::mic_action(b, list, "Follow up", accent)?;
             self.bind(c, Action::FollowUp);
         }
         let (d, _) = look::button_row(b, list, "Done")?;
@@ -296,9 +313,9 @@ impl Ui {
     }
 
     #[inline(never)]
-    pub fn error(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, f: Fault, accent: i32) -> Result<(), LvError> {
+    pub fn error(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, (f, code, said): (Fault, u16, &str), accent: i32) -> Result<(), LvError> {
         let list = self.cover_list(b, lv, clock, None)?;
-        look::message(b, list, Glyph::Alert, fault_text(f))?;
+        look::message(b, list, Glyph::Alert, fault_words(f, code, said).as_str())?;
         b.submit(lv)?;
         if f.retry() != Retry::None {
             let (c, _) = look::action_row(b, list, "Try again", accent)?;

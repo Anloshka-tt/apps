@@ -97,6 +97,7 @@ fn reads_refusals_and_errors() {
     assert_eq!(claude::read(200, refusal.as_bytes(), &mut out), Outcome::Refused);
     let err = r#"{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}"#;
     assert_eq!(claude::read(401, err.as_bytes(), &mut out), Outcome::Key);
+    assert_eq!(claude::read(402, b"{}", &mut out), Outcome::Credit);
     assert_eq!(claude::read(529, b"{}", &mut out), Outcome::Busy);
     assert_eq!(claude::read(500, b"", &mut out), Outcome::Failed(500));
     assert_eq!(claude::read(200, b"<html>", &mut out), Outcome::Failed(200));
@@ -416,6 +417,11 @@ fn api_errors_and_try_again() {
     let id = p.last(rpc::method::HTTP_REQUEST)[3];
     http_answer(&mut s, id, 200, ANSWER.as_bytes());
     assert_eq!(s.stage, Stage::Answer);
+
+    let id = asked(&mut s, &mut p);
+    let e = br#"{"type":"error","error":{"type":"invalid_request_error","message":"anthropic-version: header is required"}}"#;
+    http_answer(&mut s, id, 400, e);
+    assert_eq!((s.fault, s.code, s.said.as_str()), (Fault::Failed, 400, "anthropic-version: header is required"));
 
     let id = asked(&mut s, &mut p);
     s.reply(&reply(id, rpc::ASK, 0, 0, &[]), 1_000);
