@@ -151,7 +151,17 @@ mod device {
             let hours = self.api.hour_format().unwrap_or(HourFormat::TwentyFour);
             if hours != self.model.hours {
                 self.model.hours = hours;
-                self.redraw();
+                match self.view {
+                    // `redraw` leaves "Done?" alone; its reminder may have moved in the list
+                    View::Confirm(v) => {
+                        let m = self.model.rows();
+                        match m.list[..m.n].iter().position(|r| r.id == v.id) {
+                            Some(i) => self.confirm(i),
+                            None => self.list(),
+                        }
+                    }
+                    _ => self.redraw(),
+                }
                 self.card();
             }
         }
