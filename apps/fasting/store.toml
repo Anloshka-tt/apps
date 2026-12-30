@@ -1,6 +1,0 @@
-# The app's listing in the FMC store (README.md, "store.toml"). The page's body is store.md.
-name = "Fasting"
-summary = "Intermittent fasting: one tap starts it, a ring on the watch face runs down until you can eat"
-version = "0.1.0"
-author = "Egor Kolesnikov"
-screenshots = ["shots/face.png", "shots/list.png", "shots/goal.png"]
