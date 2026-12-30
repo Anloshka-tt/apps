@@ -2,6 +2,7 @@
 Write it for a person with two minutes. Plain words, under 150 words outside the checklist.
 Leave out: how the code works, lists of files, logs and passing commands (CI shows them), and what store.md already says.
 Delete the comments and any section that doesn't apply. Rules: CONTRIBUTING.md
+Written by an agent? It follows .claude/skills/pr-description/SKILL.md.
 -->
 
 ## What it does
