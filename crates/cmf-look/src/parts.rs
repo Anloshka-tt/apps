@@ -12,8 +12,6 @@ pub const ICON_TEXT_X: i32 = 98;
 pub const BUTTON_H: i32 = 88;
 /// Side of a [`mic_action`], as [`recording_face`] makes it.
 pub const MIC: i32 = 200;
-/// The ring around it.
-const MIC_RING: i32 = 238;
 /// Height of a [`slider_row`].
 pub const SLIDER_H: i32 = 192;
 
@@ -126,9 +124,7 @@ pub const MESSAGE_ICON: i32 = 96;
 /// The empty state for the top of a list that has rows under it (an error with Try again and Back): a grey circle
 /// with a glyph, white text centred under it. [`empty`] is the same on a layer. Returns the text's label.
 pub fn message(b: &mut Batch, parent: Obj, g: Glyph, text: &str) -> Result<Obj, LvError> {
-    let o = plain(b, parent, CONTENT)?;
-    b.style(o, Prop::PadRow, 0, 16)?;
-    b.flex(o, Flow::Column, FlexAlign::Start, FlexAlign::Center, FlexAlign::Center)?;
+    let o = centred(b, parent)?;
     let c = b.create(Class::Obj, o)?;
     b.size(c, MESSAGE_ICON, MESSAGE_ICON)?;
     clear_pads(b, c)?;
@@ -137,43 +133,34 @@ pub fn message(b: &mut Batch, parent: Obj, g: Glyph, text: &str) -> Result<Obj, 
     b.style(c, Prop::BgOpa, 0, 255)?;
     b.flags(c, &[], &[Flag::Clickable, Flag::Scrollable])?;
     icon(b, c, g, RAISED, ICON)?;
-    let l = label(b, o, text, WHITE)?;
+    centred_text(b, o, text)
+}
+
+/// The column of a [`message`] or a [`busy`]: its children centred, one under the other.
+fn centred(b: &mut Batch, parent: Obj) -> Result<Obj, LvError> {
+    let o = plain(b, parent, CONTENT)?;
+    b.style(o, Prop::PadRow, 0, 16)?;
+    b.flex(o, Flow::Column, FlexAlign::Start, FlexAlign::Center, FlexAlign::Center)?;
+    Ok(o)
+}
+
+fn centred_text(b: &mut Batch, parent: Obj, text: &str) -> Result<Obj, LvError> {
+    let l = label(b, parent, text, WHITE)?;
     b.size(l, ASK_W, CONTENT)?;
     b.style(l, Prop::TextAlign, 0, 2)?;
     Ok(l)
 }
 
-/// White text in the middle of its `w` px, up to `rows` lines and then "...": a question under a [`mic_ring`].
-/// Position it with `align`.
-pub fn lines(b: &mut Batch, parent: Obj, text: &str, w: i32, rows: i32) -> Result<Obj, LvError> {
-    let l = label(b, parent, text, WHITE)?;
-    b.size(l, w, rows * LINE_H)?;
-    b.long_mode(l, LongMode::Dot)?;
-    b.style(l, Prop::TextAlign, 0, 2)?;
-    Ok(l)
+/// A wait of unknown length: a [`message`] with a turning ring in place of its circle. Turn it with [`turn`].
+/// Returns (text, ring).
+pub fn busy(b: &mut Batch, parent: Obj, text: &str, accent: i32) -> Result<(Obj, Obj), LvError> {
+    let o = centred(b, parent)?;
+    let r = ring(b, o, MESSAGE_ICON, 10, 25, accent)?;
+    Ok((centred_text(b, o, text)?, r))
 }
 
-/// The microphone of [`mic_action`] on a layer, where a list's first row has it, in a ring: [`level`] while it
-/// listens, [`turn`] while the answer is on its way. Returns (microphone, ring).
-pub fn mic_ring(b: &mut Batch, layer: Obj, accent: i32) -> Result<(Obj, Obj), LvError> {
-    let (mic, face) = round_action(b, layer, "", accent)?;
-    recording_face(b, mic, face, accent)?;
-    b.align(mic, Align::TopMid, 0, TOP as i16)?;
-    let r = ring(b, layer, MIC_RING, 8, 0, accent)?;
-    b.align(r, Align::TopMid, 0, (TOP + (MIC - MIC_RING) / 2) as i16)?;
-    Ok((mic, r))
-}
-
-/// How loud it is, 0-100, on a [`mic_ring`]: from the top, both ways.
-pub fn level(b: &mut Batch, ring: Obj, percent: i32) -> Result<(), LvError> {
-    let p = percent.clamp(0, 100);
-    b.angles(ring, 0, 360, ((630 - p * 18 / 10) % 360) as u16)?;
-    b.value(ring, p, false)
-}
-
-/// One step of a [`mic_ring`] that waits: about ten a second.
+/// One step of a [`busy`] ring: about ten a second.
 pub fn turn(b: &mut Batch, ring: Obj, step: u32) -> Result<(), LvError> {
-    b.value(ring, 25, false)?;
     b.angles(ring, 0, 360, (step % 12 * 30) as u16)
 }
 
@@ -312,6 +299,9 @@ mod tests {
         submit(&mut b, "paragraph");
         message(&mut b, l, Glyph::Alert, "Can't reach your phone. Open FMC Companion.").unwrap();
         submit(&mut b, "message");
+        let (_, r) = busy(&mut b, l, "What is the tallest mountain?", ACCENT).unwrap();
+        turn(&mut b, r, 13).unwrap();
+        submit(&mut b, "busy, turn");
         let (_, s) = slider_row(&mut b, l, "Volume", "40", (0, 100, 40), ACCENT).unwrap();
         submit(&mut b, "slider_row");
         mic_action(&mut b, l, "Tap or hold to talk", ACCENT).unwrap();
@@ -323,12 +313,6 @@ mod tests {
         ring(&mut b, layer, 300, 14, 40, ACCENT).unwrap();
         roller(&mut b, layer, 120, "00\n15\n30\n45", 2, ACCENT).unwrap();
         submit(&mut b, "layer, progress, ring, roller");
-        let (_, r) = mic_ring(&mut b, layer, ACCENT).unwrap();
-        level(&mut b, r, 0).unwrap();
-        level(&mut b, r, 100).unwrap();
-        turn(&mut b, r, 13).unwrap();
-        lines(&mut b, layer, "What is the tallest mountain?", 320, 2).unwrap();
-        submit(&mut b, "mic_ring, level, turn, lines");
         show(&mut b, page, true).unwrap();
         submit(&mut b, "show");
 

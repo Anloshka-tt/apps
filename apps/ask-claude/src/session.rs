@@ -6,7 +6,6 @@
 //! [`Session::tick`] the timers.
 
 use crate::claude::{self, Context, Outcome};
-use crate::history;
 use crate::text::{self, Buf};
 use companion_rpc as rpc;
 
@@ -166,8 +165,6 @@ pub struct Session {
     pub fault: Fault,
     /// The question as heard, plain.
     pub question: Buf<QUESTION_MAX>,
-    /// What the history calls it: the last question that says what it is about (not "Tell me more").
-    pub topic: Buf<{ history::Q_MAX }>,
     /// The answer, plain.
     pub answer: Buf<ANSWER_MAX>,
     /// The answer was cut by the token limit.
@@ -223,7 +220,6 @@ impl Session {
             stage: Stage::Idle,
             fault: Fault::None,
             question: Buf::new(),
-            topic: Buf::new(),
             answer: Buf::new(),
             cut: false,
             context: None,
@@ -272,27 +268,6 @@ impl Session {
 
     /// A new question; `follow_up` builds on the answer on screen.
     pub fn listen(&mut self, now: u32, follow_up: bool) {
-        self.follow(follow_up);
-        self.listen_again(now);
-    }
-
-    /// A question that needs no voice (an example, "Tell me more"), straight to the API.
-    #[inline(never)]
-    pub fn say(&mut self, now: u32, question: &str, follow_up: bool) {
-        self.follow(follow_up);
-        self.reset();
-        self.question.set(question);
-        if !follow_up {
-            text::short(question, history::Q_MAX, &mut self.topic);
-        }
-        self.answer.clear();
-        self.cut = false;
-        self.ask(now);
-    }
-
-    /// Keeps the exchange on screen as the context of the next question, or drops it.
-    #[inline(never)]
-    fn follow(&mut self, follow_up: bool) {
         if follow_up && self.can_follow_up() {
             let mut q = Buf::new();
             q.push(self.question.as_str());
@@ -304,6 +279,7 @@ impl Session {
             self.context = None;
             self.follow_ups = 0;
         }
+        self.listen_again(now);
     }
 
     /// Records again for the same question (after an error), on the same context.
@@ -335,7 +311,6 @@ impl Session {
     pub fn show(&mut self, q: &str, a: &str) {
         self.reset();
         self.question.set(q);
-        text::short(q, history::Q_MAX, &mut self.topic);
         self.answer.set(a);
         self.stage = Stage::Answer;
         self.follow_ups = 0;
@@ -663,7 +638,6 @@ impl Session {
         if self.question.is_empty() {
             self.fail(Fault::NoSpeech);
         } else {
-            text::short(self.question.as_str(), history::Q_MAX, &mut self.topic);
             self.ask(now);
         }
         true

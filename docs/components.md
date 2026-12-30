@@ -75,8 +75,7 @@ A batch holds 2048 bytes. A row takes 200 to 500, so submit after every four or 
 | `delete_row(b, list, name, value, accent)` | a name in the accent | delete, reset. Its tap opens `confirm` |
 | `round_action(b, parent, name, accent)` | circular text action | subscribe to press and release on the same button |
 | `recording_face(b, button, label, accent)` | microphone on the enlarged button | replaces the label once without losing the hold gesture |
-| `mic_ring(b, layer, accent)`, `level(b, ring, percent)`, `turn(b, ring, step)` | that microphone in a ring that shows the voice, or turns | listening, and waiting for the answer |
-| `lines(b, layer, text, w, rows)` | white text, centred, cut with "..." after `rows` lines | what was said, under the microphone |
+| `busy(b, list, text, accent)`, `turn(b, ring, step)` | `message` with a turning ring instead of the circle | a wait of unknown length |
 | `mic_action(b, list, text, accent)` | a big round button with a microphone, centred, a hint under it | the first screen of an app you talk to: tap, or hold to talk |
 | `footer_button(b, parent, name, paired)` | compact single or paired pill | anchor final actions below scrolling content |
 | `hint(b, parent, text)` | short caption in the note font | secondary instructions |

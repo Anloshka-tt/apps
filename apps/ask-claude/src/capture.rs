@@ -18,12 +18,13 @@ pub struct Mic {
     fifo: [i16; BLOCK_SAMPLES],
     len: usize,
     state: State,
+    level: i32,
     started: u32,
 }
 
 impl Mic {
     pub const fn new() -> Mic {
-        Mic { voice: None, fifo: [0; BLOCK_SAMPLES], len: 0, state: State { predictor: 0, index: 0 }, started: 0 }
+        Mic { voice: None, fifo: [0; BLOCK_SAMPLES], len: 0, state: State { predictor: 0, index: 0 }, level: 0, started: 0 }
     }
 
     pub fn running(&self) -> bool {
@@ -49,9 +50,11 @@ impl Mic {
         self.voice.as_ref().is_some_and(|v| v.channels != 0)
     }
 
-    /// The loudest sample since the last call, 0-32767, as the mic gave it: speech is near 3500 on a real watch.
+    /// The loudest since the last call, 0-100.
     pub fn take_level(&mut self) -> i32 {
-        self.voice.as_mut().map_or(0, |v| v.take_level())
+        let l = self.voice.as_mut().map_or(0, |v| v.take_level());
+        self.level = (l * 100 / 22_000).clamp(0, 100);
+        self.level
     }
 
     /// Takes what the mic has, each whole block to `out`; `false` when the mic failed.

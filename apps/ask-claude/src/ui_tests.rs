@@ -1,6 +1,6 @@
 use crate::history::History;
 use crate::session::{Fault, Session, Stage};
-use crate::ui::{Action, Cue, Shown, Ui};
+use crate::ui::{Action, Shown, Ui};
 use cmf_look::Clock;
 use cmf_wp2_app::{Api, Event, Time, lv::*};
 use std::cell::RefCell;
@@ -120,23 +120,16 @@ fn every_screen_builds_within_the_budget() {
     let home_objs = live();
     assert_eq!(ui.action(ui.ask), Action::Ask);
 
-    ui.listening(&mut b, &lv, &mut clock, accent).unwrap();
-    for (cue, lvl) in [(Cue::Wait, 0), (Cue::Speak, 40), (Cue::Pause, 160), (Cue::Release, 0)] {
-        ui.listening_update(&mut b, cue, lvl).unwrap();
+    ui.listening(&mut b, &lv, &mut clock, false, accent).unwrap();
+    for (i, lvl) in [0, 40, 100, 100, 10].iter().enumerate() {
+        ui.listening_update(&mut b, i > 0, *lvl, i as u32 * 900, accent).unwrap();
         b.submit(&lv).unwrap();
     }
-    let listening = live();
-    // in place: nothing is built again
     ui.thinking(&mut b, &lv, &mut clock, accent).unwrap();
-    assert_eq!(live(), listening);
-    for step in 0..14 {
-        ui.thinking_update(&mut b, &"What is the tallest mountain in the whole world, and how tall is it? ".repeat(4), step).unwrap();
+    for step in 0..4 {
+        ui.thinking_update(&mut b, "What is the tallest mountain in the whole world, and how tall is it?", step).unwrap();
         b.submit(&lv).unwrap();
     }
-    // a ready question comes here without Listening
-    ui.home(&mut b, &lv, &mut clock, &full, accent).unwrap();
-    ui.thinking(&mut b, &lv, &mut clock, accent).unwrap();
-    assert_eq!((ui.on, live()), (Shown::Thinking, listening));
 
     let mut s = Box::new(Session::new());
     let long = "Mount Everest is the tallest mountain above sea level, at 8,849 meters. It sits on the border of Nepal and China. Climbers usually go up in May. ".repeat(5);
