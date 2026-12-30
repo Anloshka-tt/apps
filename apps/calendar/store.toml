@@ -3,4 +3,4 @@ name = "Calendar"
 summary = "A month with your phone's events as dots, a page next to the watch face, a widget and a countdown to the next event"
 version = "0.3.0"
 author = "Egor Kolesnikov"
-screenshots = ["shots/month.png", "shots/day.png", "shots/page.png", "shots/card.png"]
+screenshots = ["shots/month.png", "shots/day.png", "shots/page.png", "shots/card.png", "shots/chip.png"]
