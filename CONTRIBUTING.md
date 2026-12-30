@@ -14,9 +14,16 @@ screenshots, or whose description is too long to read in two minutes, isn't revi
 
 Talk to its author before you open the PR, in an issue or on Discord. The author reviews it first, then a maintainer.
 
-Maintainers may change any app directly, without asking first, and may rebase or edit an open PR. They tag the
-author and say what changed. If the author disagrees, the change is fixed or rolled back. A change to what the app is
-for is discussed with the author first.
+This goes for maintainers too: they ask the author before changing how an app looks or works, in `main` or in an open
+PR. If there's no answer in two days, they go ahead, tag the author and say what changed. Small fixes (a build break,
+an SDK update, a crash, a typo) need only the tag. If the author disagrees with a change, it's fixed or rolled back.
+
+## The SDK and the firmware
+
+These are shared, and every app depends on them, so the maintainers decide how they look and work. A maintainer may
+edit, rebase or rewrite a PR to the SDK or the firmware without asking first. They say in the PR what changed and why,
+and you stay the author of your commits. For a big change, open an issue first, so you don't build something that won't
+fit.
 
 ## What a review checks
 
