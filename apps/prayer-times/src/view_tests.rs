@@ -39,7 +39,7 @@ fn screens() -> Vec<(String, Parts)> {
         f(&mut p);
         out.push((name, p));
     };
-    let wide = Settings { method: 2, hanafi: true, high_lat: 1, hijri: -2, tune: [-30, 30, -30, 30, -30, 30] };
+    let wide = Settings { method: 2, hanafi: true, high_lat: 1, quiet: false, hijri: -2, tune: [-30, 30, -30, 30, -30, 30] };
     let far = Location { lat_d10: -899, lon_d10: -1799, set_min: SET, place: Place::from(WIDE) };
     // the widest date of the status line
     let late = Location { set_min: crate::astro::days_from_civil(2026, 9, 28) as i32 * 1440, ..CAIRO };
@@ -235,10 +235,11 @@ fn settings_taps() {
     assert_eq!(settings_hit(0, 233, 50), SetHit::Back);
     assert_eq!(settings_hit(0, 233, row_y(0)), SetHit::Cycle(Row::Method));
     assert_eq!(settings_hit(0, 100, row_y(1)), SetHit::Cycle(Row::Asr));
-    assert_eq!(settings_hit(0, 100, row_y(3)), SetHit::Nothing);
-    assert_eq!(settings_hit(0, MINUS_CX, row_y(3)), SetHit::Step(Row::Hijri, -1));
-    assert_eq!(settings_hit(0, PLUS_CX, row_y(3)), SetHit::Step(Row::Hijri, 1));
-    assert_eq!(settings_hit(1, PLUS_CX, row_y(4)), SetHit::Step(Row::Tune(1), 1));
+    assert_eq!(settings_hit(0, 100, row_y(3)), SetHit::Cycle(Row::Alerts));
+    assert_eq!(settings_hit(0, 100, row_y(4)), SetHit::Nothing);
+    assert_eq!(settings_hit(0, MINUS_CX, row_y(4)), SetHit::Step(Row::Hijri, -1));
+    assert_eq!(settings_hit(0, PLUS_CX, row_y(4)), SetHit::Step(Row::Hijri, 1));
+    assert_eq!(settings_hit(1, PLUS_CX, row_y(4)), SetHit::Step(Row::Tune(0), 1));
     assert_eq!(settings_hit(MAX_SCROLL, 233, row_y(4)), SetHit::Update);
     assert_eq!(settings_hit(MAX_SCROLL, 233, row_y(2)), SetHit::Nothing);
     assert_eq!(settings_hit(0, 233, 440), SetHit::Nothing);
@@ -259,6 +260,7 @@ fn settings_taps() {
     }
     assert_eq!(s.tune[0], -30);
     assert!(apply(&mut s, SetHit::Cycle(Row::Asr)) && s.hanafi);
+    assert!(apply(&mut s, SetHit::Cycle(Row::Alerts)) && s.quiet);
     assert!(!apply(&mut s, SetHit::Update));
 }
 
