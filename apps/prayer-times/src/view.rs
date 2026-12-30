@@ -572,6 +572,7 @@ pub enum Row {
     Method,
     Asr,
     HighLat,
+    Alerts,
     Hijri,
     Tune(usize),
     Location,
@@ -580,10 +581,11 @@ pub enum Row {
     Update,
 }
 
-pub const ROWS: [Row; 14] = [
+pub const ROWS: [Row; 15] = [
     Row::Method,
     Row::Asr,
     Row::HighLat,
+    Row::Alerts,
     Row::Hijri,
     Row::Tune(0),
     Row::Tune(1),
@@ -619,6 +621,7 @@ fn label(r: Row) -> &'static str {
         Row::Method => "Method",
         Row::Asr => "Asr",
         Row::HighLat => "High lat.",
+        Row::Alerts => "Alerts",
         Row::Hijri => "Hijri",
         Row::Tune(i) => NAMES[i],
         Row::Location => "Location",
@@ -673,6 +676,7 @@ pub fn settings_screen(p: &mut Parts, s: &Settings, loc: Option<&Location>, scro
             Row::Method => value(METHOD_NAMES[s.method as usize % METHOD_NAMES.len()]),
             Row::Asr => value(if s.hanafi { "Hanafi" } else { "Shafi'i" }),
             Row::HighLat => value(HIGH_LAT_NAMES[s.high_lat as usize % HIGH_LAT_NAMES.len()]),
+            Row::Alerts => value(if s.quiet { "Off" } else { "On" }),
             Row::Hijri => step(step_text(s.hijri, " day", " days")),
             Row::Tune(i) => step(step_text(s.tune[i], " min", " min")),
             Row::Location => value(loc.map_or(Str::from("Not set"), |l| l.text()).as_str()),
@@ -713,7 +717,7 @@ pub fn settings_hit(scroll: usize, x: i32, y: i32) -> SetHit {
     }
     let Some(&r) = ROWS.get(scroll + k as usize) else { return SetHit::Nothing };
     match r {
-        Row::Method | Row::Asr | Row::HighLat => SetHit::Cycle(r),
+        Row::Method | Row::Asr | Row::HighLat | Row::Alerts => SetHit::Cycle(r),
         Row::Hijri | Row::Tune(_) if x >= STEP_FROM => SetHit::Step(r, if x < VALUE_CX { -1 } else { 1 }),
         Row::Update => SetHit::Update,
         _ => SetHit::Nothing,
@@ -727,6 +731,7 @@ pub fn apply(s: &mut Settings, hit: SetHit) -> bool {
         SetHit::Cycle(Row::Method) => s.method = (s.method + 1) % METHOD_NAMES.len() as u8,
         SetHit::Cycle(Row::Asr) => s.hanafi = !s.hanafi,
         SetHit::Cycle(Row::HighLat) => s.high_lat = (s.high_lat + 1) % HIGH_LAT_NAMES.len() as u8,
+        SetHit::Cycle(Row::Alerts) => s.quiet = !s.quiet,
         SetHit::Step(Row::Hijri, d) => s.hijri = (s.hijri + d).clamp(-HIJRI_MAX, HIJRI_MAX),
         SetHit::Step(Row::Tune(i), d) => s.tune[i] = (s.tune[i] + d).clamp(-TUNE_MAX, TUNE_MAX),
         _ => {}
