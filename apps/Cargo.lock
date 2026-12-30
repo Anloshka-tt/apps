@@ -422,6 +422,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "drilldown"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
 name = "face-kit"
 version = "0.1.0"
 dependencies = [
@@ -476,6 +484,14 @@ version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
  "wp2-core",
+]
+
+[[package]]
+name = "forty-forks"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
 ]
 
 [[package]]
@@ -708,6 +724,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "night-lot"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
+]
+
+[[package]]
 name = "nocturne"
 version = "0.1.0"
 dependencies = [
@@ -720,6 +744,14 @@ version = "0.1.0"
 dependencies = [
  "cmf-wp2-app 0.1.0",
  "wp2-core",
+]
+
+[[package]]
+name = "ochre-wheel"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
 ]
 
 [[package]]
@@ -771,6 +803,14 @@ dependencies = [
  "cmf-wp2-ui",
  "companion-rpc",
  "face-kit",
+]
+
+[[package]]
+name = "quiet-swarm"
+version = "0.1.0"
+dependencies = [
+ "cmf-wp2-app 0.1.0",
+ "cmf-wp2-ui",
 ]
 
 [[package]]
