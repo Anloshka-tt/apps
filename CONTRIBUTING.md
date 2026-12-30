@@ -3,7 +3,25 @@
 One app per pull request, in `apps/<name>/`. A PR that changes an app raises its `version` in `store.toml`; CI
 checks that, and builds and tests the app. The one exception is a change to `settings.html` alone.
 
-A review checks:
+The same small change in several of your own apps (a time format, a renamed call) goes in one PR, not one per app.
+
+## Open pull requests
+
+At most **three open pull requests per person**. Drafts don't count. Over that, the newest ones are closed without a
+review; reopen one when another is merged or closed. Pick the three you want reviewed first.
+
+Fill in the [template](.github/pull_request_template.md) and keep it short. A PR that changes the screen and has no
+screenshots, or whose description is too long to read in two minutes, isn't reviewed until that's fixed.
+
+## Changing someone else's app
+
+Talk to its author before you open the PR, in an issue or on Discord. The author reviews it first, then a maintainer.
+
+Maintainers may change any app directly, without asking first, and may rebase or edit an open PR. They tag the
+author and say what changed. If the author disagrees, the change is fixed or rolled back. A change to what the app is
+for is discussed with the author first.
+
+## What a review checks
 
 - **It builds from source here.** No prebuilt `.wp2app`, `.bin`, ELF or firmware file in the PR; the store gets what
   CI builds. Images for the icon and screenshots are fine.
@@ -14,7 +32,8 @@ A review checks:
 - **No copied code under an incompatible license.** This repository is MIT. In particular nothing from
   cmf-watch-utils (AGPL-3.0).
 - **The listing tells the truth.** `store.md` says what the app does and what it needs (`## Requirements`). An app
-  is listed as soon as it is merged, so merge it when it's ready.
+  is listed as soon as it is merged, so merge it when it's ready. A new app has at least one screenshot in
+  `store.toml`.
 - **Its settings page is safe.** `settings.html` ([docs/companion.md](docs/companion.md), "A settings page") goes live
   with the merge, with no build or release after it, so read all of it. One readable file: no minified or encoded code
   but the kit's (CI builds that from `settings-ui/` and compares), nothing loaded from

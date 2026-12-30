@@ -190,9 +190,13 @@ Step-by-step recipes in `.claude/skills/` (plain Markdown, any agent can follow 
 2. No prebuilt `.wp2app`, `.bin`, ELF or firmware in commits; no personal data (MAC, serial, pairing secret, keys,
    GPS tracks, notification text). Placeholder MAC: `AA:BB:CC:DD:EE:FF`.
 3. Nothing from cmf-watch-utils (AGPL-3.0) is copied here; this repository is MIT.
-4. One app per PR. Every change to an app raises `version` in its `store.toml`, or CI fails (a change to
-   `settings.html` alone doesn't). An SDK bump is a PR of its own.
+4. One app per PR, except the same small change in several of the author's own apps. Every change to an app raises
+   `version` in its `store.toml`, or CI fails (a change to `settings.html` alone doesn't). An SDK bump is a PR of its
+   own.
 5. The app stays inside the `Api` table: nothing keeps the motor, the screen or a sensor on after it exits.
+6. An app PR's body is `.github/pull_request_template.md` filled in (`gh pr create --body` doesn't add it): under 150 words
+   outside the checklist, with screenshots. Never tick a box for something the person hasn't done; ask them. Before
+   opening one, check the person has fewer than three open (`gh pr list --author @me --draft=false`).
 
 ## Apps that talk to a phone
 
