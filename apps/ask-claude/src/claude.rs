@@ -106,14 +106,6 @@ pub enum Outcome {
     Failed(u16),
 }
 
-/// What the API says is wrong (`error.message` of an error body) into `out`; its length, 0 without one.
-pub fn complaint(body: &[u8], out: &mut [u8]) -> usize {
-    json::get(body, 0, b"error")
-        .and_then(|e| json::get(body, e, b"message"))
-        .and_then(|m| json::string(body, m, out))
-        .unwrap_or(0)
-}
-
 /// Reads a Messages API response with HTTP `code`: the text blocks joined (by type, never by position) into `out`.
 pub fn read(code: u16, body: &[u8], out: &mut [u8]) -> Outcome {
     match code {
@@ -122,6 +114,7 @@ pub fn read(code: u16, body: &[u8], out: &mut [u8]) -> Outcome {
         402 => return Outcome::Credit,
         429 | 529 => return Outcome::Busy,
         _ => {
+            // an error body names the kind; the status alone is enough here
             return Outcome::Failed(code);
         }
     }

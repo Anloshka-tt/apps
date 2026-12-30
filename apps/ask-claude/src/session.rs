@@ -203,8 +203,6 @@ pub struct Session {
     total: u8,
     /// The API's HTTP status; 0 until it answers.
     pub code: u16,
-    /// What the API said was wrong, with [`Fault::Failed`]; empty when it said nothing.
-    pub said: Buf<400>,
     length: usize,
     // both
     out: Option<Out>,
@@ -246,7 +244,6 @@ impl Session {
             got: 0,
             total: 0,
             code: 0,
-            said: Buf::new(),
             length: 0,
             out: None,
             next_id: 0,
@@ -437,7 +434,6 @@ impl Session {
         self.total = 0;
         self.length = 0;
         self.code = 0;
-        self.said.clear();
         self.stage = Stage::Asking;
         self.fault = Fault::None;
         self.out = Some(Out::Part(0));
@@ -664,11 +660,7 @@ impl Session {
             Outcome::Key => self.fail(Fault::Key),
             Outcome::Credit => self.fail(Fault::Credit),
             Outcome::Busy => self.fail(Fault::Busy),
-            Outcome::Failed(_) => {
-                let n = claude::complaint(&self.reply[..self.length], raw);
-                text::plain(core::str::from_utf8(&raw[..n]).unwrap_or(""), &mut self.said);
-                self.fail(Fault::Failed);
-            }
+            Outcome::Failed(_) => self.fail(Fault::Failed),
         }
     }
 

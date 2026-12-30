@@ -104,17 +104,11 @@ pub fn fault_text(f: Fault) -> &'static str {
     }
 }
 
-/// [`fault_text`], or what the API itself said (`said`) or its HTTP status when we have nothing better.
-pub fn fault_words(f: Fault, code: u16, said: &str) -> Buf<NOTE_MAX> {
+/// [`fault_text`], with the API's HTTP status when that is all there is to say.
+pub fn fault_words(f: Fault, code: u16) -> Buf<NOTE_MAX> {
     let mut out = Buf::new();
     if f == Fault::Failed && code != 0 && code != 200 {
-        if said.is_empty() {
-            let _ = core::fmt::Write::write_fmt(&mut out, format_args!("Claude answered with error {code}."));
-        } else {
-            let mut line = Buf::<NOTE_MAX>::new();
-            text::short(said, NOTE_MAX - 11, &mut line);
-            let _ = core::fmt::Write::write_fmt(&mut out, format_args!("Error {code}: {}", line.as_str()));
-        }
+        let _ = core::fmt::Write::write_fmt(&mut out, format_args!("Claude answered with error {code}."));
     } else {
         out.push(fault_text(f));
     }
@@ -313,9 +307,9 @@ impl Ui {
     }
 
     #[inline(never)]
-    pub fn error(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, (f, code, said): (Fault, u16, &str), accent: i32) -> Result<(), LvError> {
+    pub fn error(&mut self, b: &mut Batch, lv: &Lv, clock: &mut look::Clock, (f, code): (Fault, u16), accent: i32) -> Result<(), LvError> {
         let list = self.cover_list(b, lv, clock, None)?;
-        look::message(b, list, Glyph::Alert, fault_words(f, code, said).as_str())?;
+        look::message(b, list, Glyph::Alert, fault_words(f, code).as_str())?;
         b.submit(lv)?;
         if f.retry() != Retry::None {
             let (c, _) = look::action_row(b, list, "Try again", accent)?;
