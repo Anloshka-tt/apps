@@ -4,6 +4,7 @@ One app per pull request, in `apps/<name>/`. A PR that changes an app raises its
 checks that, and builds and tests the app. The one exception is a change to `settings.html` alone.
 
 The same small change in several of your own apps (a time format, a renamed call) goes in one PR, not one per app.
+So does a change a maintainer makes in many apps at once, with the SDK update it needs.
 
 ## The description
 
@@ -14,9 +15,8 @@ screenshots, or whose description is too long to read in two minutes, isn't revi
 
 Talk to its author before you open the PR, in an issue or on Discord. The author reviews it first, then a maintainer.
 
-This goes for maintainers too: they ask the author before changing how an app looks or works, in `main` or in an open
-PR. If there's no answer in two days, they go ahead, tag the author and say what changed. Small fixes (a build break,
-an SDK update, a crash, a typo) need only the tag. If the author disagrees with a change, it's fixed or rolled back.
+Maintainers don't have to ask: any maintainer may change any app, in `main` or in an open PR. When an API changes, they
+update all the apps at once. They tag the author and say what changed, and the author keeps their commits.
 
 ## The SDK and the firmware
 
