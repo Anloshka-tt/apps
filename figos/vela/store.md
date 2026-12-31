@@ -5,8 +5,8 @@ Tap Home or Work before a drive to use a shortcut saved on your phone.
 ## Requirements
 
 - Watch Pro 2 running figOS firmware with phone services.
-- An Android phone paired with the watch and [Vela for Android with the watch link, version 1.5.0](https://github.com/arunk140/esp32-vela/releases/tag/watch-v1.5.0)
-  or later. Close FMC Companion, select the paired watch in Vela under **Settings > Nav device > CMF watch test** and enable
+- An Android phone paired with the watch and the [latest release of Vela for Android with the watch link](https://github.com/arunk140/esp32-vela/releases/latest).
+  Close FMC Companion, select the paired watch in Vela under **Settings > Nav device > CMF watch test** and enable
   **Show navigation on the watch**. Check that **Watch OS** says **figOS**. Starting navigation asks the
   watch to open Vela Nav. If the watch is slow to respond, check the status under **Open on watch**.
   Open it manually for shortcuts or to resume after closing it.
