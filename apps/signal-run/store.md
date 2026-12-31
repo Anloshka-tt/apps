@@ -1,3 +1,6 @@
+Category: Games
+Companion: Standalone
+
 A memory game with four rail signal lamps: red, amber, green and white. The watch lights a run of lamps one at a
 time, and you tap the same lamps back in the same order. Get it right and the run comes back one lamp longer. The
 lamps come faster as the run grows.
