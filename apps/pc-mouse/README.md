@@ -112,10 +112,13 @@ cloudflared tunnel --url http://127.0.0.1:8765
   with a public tunnel.
 - A button held with `down` is released after `--hold-timeout` seconds without commands (default 20) and on Ctrl+C,
   so a dropped link cannot leave the left button stuck.
-- **Smoothing:** a move only adds to a pending offset; a helper thread walks the pointer to it at up to `--speed`
-  pixels a second (default 2400), in small steps every `--tick-ms` (default 8 ms, about 125 a second), instead of
-  jumping the whole burst the watch sent at once. Clicks, scrolls and button presses wait for the pending movement
-  to finish, so they land where the watch pointed. `--speed 0` applies every move at once (no smoothing).
+- **Smoothing:** a move only adds to a pending offset; a helper thread walks the pointer to it in small steps every
+  `--tick-ms` (default 4 ms, 250 a second), instead of jumping the whole burst the watch sent at once. Each step
+  moves at least `--speed` px/s (default 3600) and, with `--tau-ms` (default 45), also a share of the pending
+  distance per tick — big bursts drain fast (up to `--max-speed` 12000 px/s) and small ones settle gently, so the
+  pointer trails the finger by about the time constant, not by the burst size. Clicks, scrolls and button presses
+  wait for the pending movement to finish, so they land where the watch pointed. `--speed 0` applies every move at
+  once (no smoothing).
 - `--dry-run` prints the commands instead of touching the mouse (try the link first); `--help` lists everything.
 - On macOS, the terminal/Python needs Accessibility permission (System Settings → Privacy & Security →
   Accessibility). On Linux, pynput drives X11 (XWayland); native Wayland input is not supported by it.

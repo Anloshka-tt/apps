@@ -35,9 +35,10 @@ Ctrl+C, so a lost connection cannot leave the left button stuck. --dry-run print
 mouse (for trying the link without a pointer jumping around).
 
 Smoothing: moves are not applied in one jump. A move adds to a pending offset that a helper thread walks the
-pointer to at most --speed pixels a second (default 2400), in small steps every --tick-ms (default 8 ms, about 125
-a second); clicks, scrolls and button presses wait for the pending movement first, so they land where the watch
-pointed. --speed 0 applies every move at once.
+pointer to (default: at least --speed 3600 px/s, catching up exponentially with the time constant --tau-ms 45 so
+big bursts drain fast and small ones settle gently, at most --max-speed 12000 px/s), in small steps every --tick-ms
+(4 ms, 250 a second). Clicks, scrolls and button presses wait for the pending movement first, so they land where
+the watch pointed. --speed 0 applies every move at once.
 """
 
 from __future__ import annotations
@@ -81,14 +82,19 @@ def as_int(value: object, bound: int) -> int:
 class Mouse:
     """The PC's mouse. With dry_run nothing is touched, commands are only printed.
 
-    Moves are smoothed: a move only adds to a pending offset and a helper thread walks the pointer to it at most
-    `speed` pixels a second, in small steps every `tick_ms` (0 speed applies every move at once). Clicks, scrolls
-    and button presses wait until the pending movement has finished, so they land where the watch pointed."""
+    Moves are smoothed: a move only adds to a pending offset and a helper thread walks the pointer to it in small
+    steps every `tick_ms`. Each step moves at least `speed` pixels a second (never more than `max_speed`), and with
+    `tau_ms` > 0 also a share proportional to the pending distance (dt / tau), so big bursts drain fast and small
+    ones settle gently; `speed` 0 applies every move at once. Clicks, scrolls and button presses wait until the
+    pending movement has finished, so they land where the watch pointed."""
 
-    def __init__(self, dry_run: bool, hold_timeout: float, speed: float = 2400.0, tick_ms: float = 8.0) -> None:
+    def __init__(self, dry_run: bool, hold_timeout: float, speed: float = 3600.0, tick_ms: float = 4.0,
+                 tau_ms: float = 45.0, max_speed: float = 12000.0) -> None:
         self.dry_run = dry_run
         self.hold_timeout = hold_timeout
         self.speed = max(0.0, float(speed))
+        self.max_speed = max(self.speed, float(max_speed))
+        self.tau = max(0.0, float(tau_ms) / 1000.0)
         self.tick = max(0.001, float(tick_ms) / 1000.0)
         self._cond = threading.Condition()  # guards the device, the held buttons, the pending offset
         self._held: set[str] = set()
@@ -123,6 +129,10 @@ class Mouse:
                 dt = self.tick if last == 0.0 else min(now - last, 0.05)
                 dist = math.hypot(self._px, self._py)
                 allow = self.speed * dt
+                if self.tau > 0.0:
+                    # exponential catch-up: a share of the pending distance per tick, never slower than `speed`
+                    # and never faster than `max_speed`
+                    allow = min(max(allow, dist * dt / self.tau), self.max_speed * dt)
                 if allow >= dist:
                     mx, my = round(self._px), round(self._py)
                     self._px = self._py = 0.0
@@ -354,8 +364,10 @@ def main() -> None:
     parser.add_argument("--tls-key", help="PEM private key for --tls-cert")
     parser.add_argument("--hold-timeout", type=float, default=20.0, help="release a button held with `down` after this many idle seconds (default 20)")
     parser.add_argument("--dry-run", action="store_true", help="print commands instead of moving the mouse")
-    parser.add_argument("--speed", type=float, default=2400.0, help="top pointer speed in pixels per second: incoming moves glide to their target instead of jumping; 0 applies every move at once (default 2400)")
-    parser.add_argument("--tick-ms", type=float, default=8.0, help="smoothing step in milliseconds (default 8, about 125 steps a second)")
+    parser.add_argument("--speed", type=float, default=3600.0, help="lowest glide speed (px/s) for incoming moves; 0 applies every move at once (default 3600)")
+    parser.add_argument("--tau-ms", type=float, default=45.0, help="glide catch-up time constant in ms: bigger is smoother, smaller is snappier; 0 = constant speed only (default 45)")
+    parser.add_argument("--max-speed", type=float, default=12000.0, help="top glide speed (px/s) for big bursts (default 12000)")
+    parser.add_argument("--tick-ms", type=float, default=4.0, help="smoothing step in milliseconds (default 4, 250 steps a second)")
     parser.add_argument("--log-requests", action="store_true", help="log every request with its status to stdout (for checking the link)")
     args = parser.parse_args()
 
@@ -367,7 +379,8 @@ def main() -> None:
         ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.load_cert_chain(args.tls_cert, args.tls_key)
     token = args.token.strip()
-    mouse = Mouse(args.dry_run, args.hold_timeout, speed=args.speed, tick_ms=args.tick_ms)
+    mouse = Mouse(args.dry_run, args.hold_timeout, speed=args.speed, tick_ms=args.tick_ms, tau_ms=args.tau_ms,
+                  max_speed=args.max_speed)
     try:
         server = Server((args.host, args.port), Handler, ctx, token, mouse, log_requests=args.log_requests)
     except OSError as exc:
@@ -383,7 +396,8 @@ def main() -> None:
     if not token:
         print("         set one with --token SECRET and the same token in the app's settings on the phone")
     if args.speed > 0:
-        print(f"  smoothing: moves glide at up to {args.speed:g} px/s in {args.tick_ms:g} ms steps (--speed 0 turns it off)")
+        tau = f", catch-up time constant {args.tau_ms:g} ms" if args.tau_ms > 0 else ""
+        print(f"  smoothing: moves glide at {args.speed:g}..{args.max_speed:g} px/s in {args.tick_ms:g} ms steps{tau} (--speed 0 turns it off)")
     else:
         print("  smoothing: off, every move is applied at once (--speed PIXELS_PER_SECOND turns it on)")
     if loopback:
