@@ -219,8 +219,6 @@ pub struct Phone {
     /// An address was stored, but not one this app can use.
     url_bad: bool,
     gain: u8,
-    /// The user turned the crown this run: keep that speed over the stored one until the app restarts.
-    gain_crown: bool,
     read_len: usize,
     read_total: Option<u16>,
     read_bad: bool,
@@ -253,7 +251,6 @@ impl Phone {
             url_ok: false,
             url_bad: false,
             gain: GAIN_DEFAULT,
-            gain_crown: false,
             read_len: 0,
             read_total: None,
             read_bad: false,
@@ -281,17 +278,6 @@ impl Phone {
     #[cfg(test)]
     pub fn queued(&self) -> usize {
         self.qlen
-    }
-
-    /// The crown: pointer speed within [`GAIN_MIN`]..=[`GAIN_MAX`] for this run. True if it changed.
-    pub fn turn_gain(&mut self, delta: i16) -> bool {
-        let next = (i16::from(self.gain) + delta.signum()).clamp(i16::from(GAIN_MIN), i16::from(GAIN_MAX)) as u8;
-        if next == self.gain {
-            return false;
-        }
-        self.gain = next;
-        self.gain_crown = true;
-        true
     }
 
     /// Start, `RESUME` or a settings change on the phone: read the address and the speed again, forget what was
@@ -565,7 +551,7 @@ impl Phone {
                 }
             }
             Op::ReadGain => {
-                if index == 1 && !self.gain_crown
+                if index == 1
                     && let Some(&b) = record.first()
                     && record.len() == 1
                     && (b'1'..=b'3').contains(&b)
@@ -1206,24 +1192,29 @@ mod tests {
     }
 
     #[test]
-    fn crown_changes_speed_for_this_run_only() {
+    fn stored_speed_is_read_on_every_reload() {
         let mut f = Fake::new();
         assert_eq!(boot(&mut f, Some(URL.as_bytes())), Status::Ready);
-        assert!(f.phone.turn_gain(1));
-        assert_eq!(f.phone.gain(), 3);
-        assert!(!f.phone.turn_gain(1), "capped at 3");
-        assert!(f.phone.turn_gain(-1));
         assert_eq!(f.phone.gain(), 2);
-        // a reload reads "1" from the phone, but the crown choice of this run stays
+        // the settings page changed the speed to 3x: R1C makes the app read it again
+        f.phone.take(b"R1C", f.now);
+        f.tick(0);
+        f.give(URL.as_bytes());
+        f.tick(0);
+        f.give(b"3");
+        f.tick(0);
+        assert_eq!(f.phone.gain(), 3);
+        f.http(200);
+        assert_eq!(f.phone.status(), Status::Ready);
+        // and back to 1x
         f.phone.reload(f.now);
         f.tick(0);
         f.give(URL.as_bytes());
         f.tick(0);
         f.give(b"1");
         f.tick(0);
-        assert_eq!(f.phone.gain(), 2);
+        assert_eq!(f.phone.gain(), 1);
         f.http(200);
-        assert_eq!(f.phone.status(), Status::Ready);
     }
 
     #[test]

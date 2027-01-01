@@ -1,9 +1,9 @@
 #![cfg_attr(any(target_os = "none", wp2_sim), no_main, cfg_attr(target_os = "none", no_std))]
 
 //! PC Mouse: the watch is a trackpad for a PC. A swipe moves the pointer, a tap is a left click, a still hold
-//! starts a drag, the LMB / RMB buttons click, the arrows scroll. `gesture.rs` turns touches into commands,
-//! `phone.rs` sends them through FMC Companion to the PC server (an `https://` address set on the phone),
-//! `view.rs` draws the screen.
+//! starts a drag, the LMB / RMB buttons click, the arrow buttons and the crown scroll. `gesture.rs` turns touches
+//! into commands, `phone.rs` sends them through FMC Companion to the PC server (an `https://` address set on the
+//! phone), `view.rs` draws the screen.
 
 #[cfg_attr(not(any(target_os = "none", wp2_sim)), allow(dead_code))]
 mod gesture;
@@ -17,8 +17,8 @@ fn main() {}
 
 #[cfg(any(target_os = "none", wp2_sim))]
 mod device {
-    use crate::gesture::{Btn, Gestures};
-    use crate::phone::{Act, Phone, Status};
+    use crate::gesture::{Btn, CROWN_NOTCHES, Gestures};
+    use crate::phone::{Act, Item, Phone, Status};
     use crate::view::{self, State};
     use cmf_wp2_app::{Api, BUTTON, CROWN, MSG_MAX, PAUSE, RESUME, TOUCH_DOWN, TOUCH_MOVE, TOUCH_UP};
     use cmf_wp2_ui::color::WHITE;
@@ -135,7 +135,8 @@ mod device {
                     }
                 }
                 CROWN if e.delta != 0 => {
-                    phone.turn_gain(e.delta);
+                    // The crown is the fine scroll wheel: one wheel step per detent, up for a turn up.
+                    phone.push(Item::act(Act::Scroll(i16::from(e.delta.signum()) * CROWN_NOTCHES)), now);
                 }
                 BUTTON => {
                     // The crown press (swipe_back(false) drops the swipe's BUTTON): let go of a held drag, best

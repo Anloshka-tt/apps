@@ -18,7 +18,7 @@ watch (Rust, this app)  --R1Q http.request-->  FMC Companion (phone)  --HTTPS-->
 | **LMB** / **RMB** buttons | left / right click | `{"c":"l"}` / `{"c":"r"}` |
 | pad, hold still 0.55 s, then move | drag: the left button is held down until you lift | `{"down":"l"}`, moves, `{"up":"l"}` |
 | **▲** / **▼** buttons (hold to repeat) | scroll up / down, 3 wheel steps a press | `{"s":3}` / `{"s":-3}` |
-| crown | pointer speed 1×–3× for this session (the settings page sets the start speed) | — |
+| crown, turn | scroll up / down, one wheel step a detent: the fine scroll wheel | `{"s":1}` / `{"s":-1}` |
 | crown press | leave the app (a held drag is released, best effort) | — |
 
 The status line under the clock shows the state: `Ready 2x`, `Connecting`, `Set up on phone`, `Bad address`,
@@ -123,7 +123,7 @@ cloudflared tunnel --url http://127.0.0.1:8765
 - **Token (optional)**: stored as an `Authorization: Bearer …` header on the phone only (`fmc.setHeader` via the
   kit's secret field); the watch never sees it and it never travels over Bluetooth. The watch reads only `url` and
   `gain` from the app's store.
-- **Speed** (`gain`): `1`, `2` or `3`; the crown changes it for the current run without saving.
+- **Speed** (`gain`): `1`, `2` or `3`, the pointer scale for the pad swipes (default 2×).
 - **Test the server** sends `GET <address>/health` with the saved header through `fmc.request`, which also asks for
   the host's permission the first time (the companion's confirmation dialog); 401/403 means the token does not match.
 

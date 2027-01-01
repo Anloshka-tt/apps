@@ -1,9 +1,9 @@
-Turn your watch into a trackpad for your PC. Swipe on the round pad to move the pointer, tap to click, hold still to drag, and use the LMB, RMB and arrow buttons for clicks and scrolling. The round crown changes the pointer speed for the session (1×–3×).
+Turn your watch into a trackpad for your PC. Swipe on the round pad to move the pointer, tap to click, hold still to drag, use the LMB and RMB buttons for clicks, and scroll with the arrow buttons or the round crown.
 
 - **Swipe** on the pad: moves the pointer. The finger dot follows your thumb inside the ring.
 - **Tap** the pad: left click. **LMB** / **RMB** buttons: left / right click.
 - **Hold still** on the pad for half a second: the left button is held down, so moving your finger drags (files, windows, text); lift to drop. The status line says "Drag".
-- **▲ / ▼** buttons: scroll up / down; hold to keep scrolling.
+- **▲ / ▼** buttons: scroll up / down; hold to keep scrolling. Turn the **crown** up or down to scroll in fine steps, one wheel step per detent.
 - The status line at the top says whether the PC is reachable: "Ready 2x", "Set up on phone", "Allow on phone", "Offline", "Check token" and so on.
 
 ## Requirements

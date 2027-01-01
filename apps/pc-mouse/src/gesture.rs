@@ -45,8 +45,10 @@ pub const TAP_MS: u32 = 500;
 pub const HOLD_MS: u32 = 550;
 /// The hold must not wander farther than this from where it started.
 pub const HOLD_SLOP: i32 = 10;
-/// Wheel steps of one press, and the hold-to-repeat timing.
+/// Wheel steps of one press of an arrow button, and the hold-to-repeat timing.
 pub const SCROLL_STEP: i16 = 3;
+/// Wheel steps of one crown detent: the crown is the fine scroll wheel.
+pub const CROWN_NOTCHES: i16 = 1;
 pub const SCROLL_FIRST_MS: u32 = 420;
 pub const SCROLL_REPEAT_MS: u32 = 150;
 /// How long a button stays lit after a press.
